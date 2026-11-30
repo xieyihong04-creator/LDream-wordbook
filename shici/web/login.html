@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-Hant" data-theme="light" data-palette="silver">
+<html lang="zh-CN" data-theme="light" data-palette="silver">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>登入 · 小梦的词书</title>
+<title>登录 · 小梦的词书</title>
 <link rel="icon" type="image/png" href="img/icon.png">
 <style>
   :root{
@@ -19,6 +19,7 @@
     background-image:linear-gradient(rgba(29,28,26,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(29,28,26,.035) 1px,transparent 1px);
     background-size:28px 28px;
   }
+  html[data-locale="zh-Hant"] body{font-family:"Inter","Noto Sans TC","PingFang TC","Microsoft JhengHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
   .card{
     width:min(430px,100%); background:var(--panel); border:1px solid var(--line);
     border-radius:20px; box-shadow:var(--shadow); padding:38px 36px 30px; position:relative;
@@ -26,6 +27,7 @@
   .brand{display:flex; align-items:center; gap:12px; margin-bottom:6px}
   .brand img{width:40px;height:40px;border-radius:11px;object-fit:cover}
   .brand b{font-family:"Noto Serif SC","Songti SC",serif; font-size:21px; letter-spacing:.02em}
+  html[data-locale="zh-Hant"] .brand b{font-family:"Noto Serif TC","Songti TC",serif}
   .brand span{display:block; font-size:10px; letter-spacing:.32em; color:var(--muted); margin-top:2px}
   p.lead{margin:14px 0 22px; font-size:13px; color:var(--muted); line-height:1.7}
   .tabs{display:flex; gap:6px; background:#efece4; padding:4px; border-radius:12px; margin-bottom:22px}
@@ -60,34 +62,34 @@
     <img src="img/logo.png" alt="">
     <div><b>小梦的词书</b><span>WORD // ARCHIVE</span></div>
   </div>
-  <p class="lead">多用戶網頁版。每個帳號的學習進度獨立保存，登入後在任何裝置都能接著背。</p>
+  <p class="lead">多用户网页版。每个账号的学习进度独立保存，登录后在任何设备上都能接着背。</p>
 
   <div class="tabs" role="tablist">
-    <button id="tabLogin" class="on" type="button">登入</button>
-    <button id="tabRegister" type="button">註冊</button>
+    <button id="tabLogin" class="on" type="button">登录</button>
+    <button id="tabRegister" type="button">注册</button>
   </div>
 
   <form id="form" autocomplete="on">
-    <label for="username">用戶名</label>
+    <label for="username">用户名</label>
     <input id="username" name="username" type="text" minlength="3" maxlength="32" required
-           autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="3~32 位英文字母、數字、_ 或 -">
-    <label for="password">密碼</label>
+           autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="3~32 位英文字母、数字、_ 或 -">
+    <label for="password">密码</label>
     <input id="password" name="password" type="password" minlength="8" maxlength="128" required
            autocomplete="current-password" placeholder="至少 8 位">
     <div id="confirmWrap" class="hidden">
-      <label for="confirm">確認密碼</label>
-      <input id="confirm" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="再輸入一次">
+      <label for="confirm">确认密码</label>
+      <input id="confirm" type="password" minlength="8" maxlength="128" autocomplete="new-password" placeholder="再输入一次">
     </div>
-    <button id="submit" class="btn" type="submit">登入</button>
+    <button id="submit" class="btn" type="submit">登录</button>
     <div id="msg" class="msg" role="alert"></div>
   </form>
 
   <div class="hint">
-    密碼以 argon2id 雜湊保存；登入狀態使用 HttpOnly cookie，網頁腳本讀不到。<br>
-    連續輸入錯誤會被暫時限制，請稍後再試。
+    密码以 argon2id 哈希保存；登录状态使用 HttpOnly cookie，网页代码读不到。<br>
+    连续输入错误会被暂时限制，请稍后再试。
   </div>
 </main>
-<div class="foot">免費使用 · 不需要信用卡</div>
-<script src="js/login.js"></script>
+<div class="foot">免费使用 · 不需要信用卡</div>
+<script type="module" src="js/login.js"></script>
 </body>
 </html>

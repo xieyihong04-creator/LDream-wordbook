@@ -74,18 +74,18 @@ class AccountStore:
     def register(self, username: str, password: str, ip: str = "") -> dict:
         username = (username or "").strip()
         if not USERNAME_RE.match(username):
-            raise AuthError("用戶名需為 3~32 個英文字母、數字、底線或連字號")
+            raise AuthError("用户名需为 3~32 个英文字母、数字、下划线或连字符")
         if not (8 <= len(password or "") <= 128):
-            raise AuthError("密碼長度需為 8~128 個字元")
+            raise AuthError("密码长度需为 8~128 个字符")
         if password.lower() == username.lower():
-            raise AuthError("密碼不能和用戶名相同")
+            raise AuthError("密码不能和用户名相同")
         with self.lock:
             if self.db.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone():
-                raise AuthError("這個用戶名已經被使用了", 409)
+                raise AuthError("这个用户名已经被使用了", 409)
         uid = uuid.uuid4().hex
         db_name = "wb-u-" + uid[:12]
         if not self.admin:
-            raise AuthError("伺服器尚未設定資料庫服務", 503)
+            raise AuthError("服务器尚未设置数据库服务", 503)
         db_url = self.admin.ensure_database(db_name)  # 先建庫；失敗就不會留下帳號
         pw = self.hasher.hash(password)
         now = int(time.time())
@@ -97,7 +97,7 @@ class AccountStore:
                 self.db.commit()
             except sqlite3.IntegrityError:
                 self.db.rollback()
-                raise AuthError("這個用戶名已經被使用了", 409) from None
+                raise AuthError("这个用户名已经被使用了", 409) from None
             user = self.db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
         token = self._new_session(user, ip)
         return {"user": _public(user), "token": token}
@@ -114,12 +114,12 @@ class AccountStore:
             except (VerifyMismatchError, VerificationError, InvalidHashError):
                 pass
             self._fail(key)
-            raise AuthError("用戶名或密碼不正確", 401)
+            raise AuthError("用户名或密码不正确", 401)
         try:
             self.hasher.verify(user["pw"], password or "")
         except (VerifyMismatchError, VerificationError, InvalidHashError):
             self._fail(key)
-            raise AuthError("用戶名或密碼不正確", 401)
+            raise AuthError("用户名或密码不正确", 401)
         if self.hasher.check_needs_rehash(user["pw"]):
             with self.lock:
                 self.db.execute("UPDATE users SET pw=? WHERE id=?", (self.hasher.hash(password), user["id"]))
@@ -180,7 +180,7 @@ class AccountStore:
             fails = [t for t in self._fails.get(key, []) if now - t < FAIL_WINDOW]
             self._fails[key] = fails
             if len(fails) >= FAIL_LIMIT:
-                raise AuthError("嘗試次數過多，請 15 分鐘後再試", 429)
+                raise AuthError("尝试次数过多，请 15 分钟后再试", 429)
 
     def _fail(self, key: str) -> None:
         with self.lock:

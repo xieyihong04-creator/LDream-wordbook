@@ -128,8 +128,10 @@ class WebServer:
                     pass
 
             def _json(self, code: int, obj, extra: dict | None = None):
-                if isinstance(obj, dict) and obj.get("error") and is_hant(self._error_locale()):
-                    obj = dict(obj, error=to_hant(str(obj["error"])))
+                if isinstance(obj, dict) and obj.get("error"):
+                    # 錯誤訊息統一按當前介面語言轉換：簡中用戶看到簡中，繁中用戶看到繁中
+                    text = str(obj["error"])
+                    obj = dict(obj, error=to_hant(text) if is_hant(self._error_locale()) else to_hans(text))
                 self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
                            "application/json; charset=utf-8", extra=extra)
 
@@ -188,16 +190,16 @@ class WebServer:
             def _body(self, limit: int) -> dict:
                 n = int(self.headers.get("Content-Length") or 0)
                 if n > limit:
-                    raise AuthError("請求內容太大", 413)
+                    raise AuthError("请求内容太大", 413)
                 if n <= 0:
                     return {}
                 raw = self.rfile.read(n)
                 try:
                     data = json.loads(raw.decode("utf-8"))
                 except Exception:
-                    raise AuthError("請求格式不正確", 400) from None
+                    raise AuthError("请求格式不正确", 400) from None
                 if not isinstance(data, dict):
-                    raise AuthError("請求格式不正確", 400)
+                    raise AuthError("请求格式不正确", 400)
                 return data
 
             def _security_headers(self, ctype: str) -> dict:
@@ -220,15 +222,15 @@ class WebServer:
                 if path == "/auth/me":
                     user = self._user()
                     if not user:
-                        return self._json(401, {"ok": False, "error": "未登入"})
+                        return self._json(401, {"ok": False, "error": "未登录"})
                     return self._json(200, {"ok": True, "data": {"username": user["username"]}})
                 if path == "/auth/logout":
                     # 方便直接點連結；真正的登出仍以 POST 為主
-                    return self._json(405, {"ok": False, "error": "請用 POST"})
+                    return self._json(405, {"ok": False, "error": "请用 POST"})
                 if path.startswith("/userfonts/"):
                     user = self._user()
                     if not user:
-                        return self._json(401, {"ok": False, "error": "未登入"})
+                        return self._json(401, {"ok": False, "error": "未登录"})
                     try:
                         core = outer.pool.get(user)
                         f = core.fonts.path(path[len("/userfonts/"):])
@@ -243,11 +245,12 @@ class WebServer:
                 target = (outer.web / rel).resolve()
                 if (outer.web not in target.parents and target != outer.web) or not target.is_file():
                     return self._send(404, b"not found", "text/plain")
-                if target.name == "index.html" and target.parent == outer.web:
+                if target.name in ("index.html", "login.html") and target.parent == outer.web:
                     # 介面語言在伺服器注入：<html lang> 與 data-locale 決定前端要不要轉繁中
                     loc = self._locale()
+                    lang = "zh-Hant" if loc == HANT else "zh-CN"
                     html = target.read_text(encoding="utf-8").replace(
-                        '<html lang="zh-CN"', f'<html lang="{"zh-Hant" if loc == HANT else "zh-CN"}" data-locale="{loc}"', 1)
+                        '<html lang="zh-CN"', f'<html lang="{lang}" data-locale="{loc}"', 1)
                     return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", "no-store",
                                       self._security_headers("text/html"))
                 ctype = MIME.get(target.suffix.lower()) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
@@ -261,9 +264,9 @@ class WebServer:
                 self._loc = None
                 path = self.path.split("?", 1)[0]
                 if not self._origin_ok():
-                    return self._json(403, {"ok": False, "error": "不允許的來源"})
+                    return self._json(403, {"ok": False, "error": "不允许的来源"})
                 if not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
-                    return self._json(415, {"ok": False, "error": "請用 JSON 送出"})
+                    return self._json(415, {"ok": False, "error": "请用 JSON 送出"})
                 try:
                     if path == "/auth/register":
                         return self._auth_register()
@@ -278,7 +281,7 @@ class WebServer:
                     return self._json(e.status, {"ok": False, "error": e.message})
                 except Exception:
                     LOG.error("未處理的請求錯誤 %s\n%s", path, traceback.format_exc())
-                    return self._json(500, {"ok": False, "error": "伺服器發生錯誤，請稍後再試"})
+                    return self._json(500, {"ok": False, "error": "服务器发生错误，请稍后再试"})
 
             def _auth_register(self):
                 p = self._body(64 * 1024)
@@ -288,7 +291,7 @@ class WebServer:
                     hits = [t for t in outer._reg.get(ip, []) if now - t < 3600]
                     outer._reg[ip] = hits
                     if len(hits) >= 10:
-                        raise AuthError("註冊過於頻繁，請稍後再試", 429)
+                        raise AuthError("注册过于频繁，请稍后再试", 429)
                 res = outer.accounts.register(p.get("username") or "", p.get("password") or "", ip)
                 with outer._reg_lock:
                     outer._reg.setdefault(ip, []).append(now)
@@ -309,7 +312,7 @@ class WebServer:
             def _api(self, name: str):
                 user = self._user()
                 if not user:
-                    return self._json(401, {"ok": False, "error": "請先登入"})
+                    return self._json(401, {"ok": False, "error": "请先登录"})
                 loc = self._loc = resolve_locale(user.get("locale"), self._accept())
                 stored_locale = normalize_locale(user.get("locale"))
                 limit = FONT_BODY if name == "font_import" else MAX_BODY
@@ -345,10 +348,10 @@ class WebServer:
                     return self._json(200, {"ok": False, "error": str(e)})
                 except RemoteError:
                     LOG.warning("用戶 %s 的資料庫暫時無法連線", user["id"])
-                    return self._json(503, {"ok": False, "error": "資料庫暫時無法連線，請稍後再試"})
+                    return self._json(503, {"ok": False, "error": "数据库暂时无法连接，请稍后再试"})
                 except Exception:
                     LOG.error("API %s 失敗（用戶 %s）\n%s", name, user["id"], traceback.format_exc())
-                    return self._json(500, {"ok": False, "error": "伺服器發生錯誤，請稍後再試"})
+                    return self._json(500, {"ok": False, "error": "服务器发生错误，请稍后再试"})
                 return self._json(200, {"ok": True, "data": data})
 
         self.httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)

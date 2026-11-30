@@ -282,9 +282,63 @@ def test_api_errors_follow_locale(tmp_path):
         code, body = http_json(base_url + "/auth/login", {"username": "web_user", "password": "wrong-pass"},
                                accept="zh-TW")
         assert code == 401 and "密碼" in body["error"] and "密码" not in body["error"]
+        code, body = http_json(base_url + "/auth/login", {"username": "web_user", "password": "wrong-pass"},
+                               accept="zh-CN")
+        assert code == 401 and "密码" in body["error"] and "密碼" not in body["error"]
     finally:
         srv.stop()
         s.close()
+
+
+def test_login_page_locale_injection(tmp_path):
+    s, srv, token = _serve(tmp_path)
+    try:
+        base_url = f"http://127.0.0.1:{srv.port}"
+        assert 'data-locale="zh-Hans"' in http_text(base_url + "/login.html", accept="zh-CN")
+        assert 'data-locale="zh-Hant"' in http_text(base_url + "/login.html", accept="zh-TW")
+        # 已登入用戶以帳號設定優先（即使標頭是 zh-CN）
+        uid = s.user_for_token(token)["id"]
+        s.set_locale(uid, HANT)
+        assert 'data-locale="zh-Hant"' in http_text(base_url + "/login.html", token=token, accept="zh-CN")
+    finally:
+        srv.stop()
+        s.close()
+
+
+def test_register_errors_follow_locale(tmp_path):
+    s, srv, token = _serve(tmp_path)
+    try:
+        base_url = f"http://127.0.0.1:{srv.port}"
+        code, body = http_json(base_url + "/auth/register", {"username": "ab", "password": "password-123"},
+                               accept="zh-TW")
+        assert code == 400 and "使用者名稱" in body["error"] and "用户名" not in body["error"]
+        code, body = http_json(base_url + "/auth/register", {"username": "ab", "password": "password-123"},
+                               accept="zh-CN")
+        assert code == 400 and "用户名" in body["error"] and "使用者名稱" not in body["error"]
+    finally:
+        srv.stop()
+        s.close()
+
+
+def test_login_html_source_is_simplified():
+    html = (WEB / "login.html").read_text(encoding="utf-8")
+    assert '<html lang="zh-CN"' in html
+    for s in ("登录", "注册", "用户名", "密码", "确认密码", "免费使用", "不需要信用卡"):
+        assert s in html
+    for s in ("登入", "註冊", "用戶名", "密碼", "免費使用"):
+        assert s not in html
+    assert 'type="module"' in html and "js/login.js" in html
+
+
+def test_login_page_strings_are_covered():
+    text = (WEB / "js" / "i18n.js").read_text(encoding="utf-8")
+    start = text.index("const HANT = ") + len("const HANT = ")
+    end = text.index(";\nconst LOCALE")
+    mapping = json.loads(text[start:end])
+    for simple in ("登录", "注册", "用户名", "密码", "确认密码", "创建账号",
+                   "两次输入的密码不一样", "请稍候…", "登录失败，请稍后重试"):
+        assert simple in mapping and mapping[simple] != simple
+    assert "尾本" not in "".join(mapping.values())  # 不允许出现乱转的「尾本」
 
 
 # ------------------------------------------------------------------ 字體覆蓋
@@ -342,7 +396,7 @@ def test_i18n_dictionary_covers_wrapped_ui_strings():
     mapping = json.loads(text[start:end])
     missing = []
     for p in list((WEB / "js").glob("*.js")) + list((WEB / "js" / "pages").glob("*.js")):
-        if p.name in ("i18n.js", "login.js"):
+        if p.name == "i18n.js":
             continue
         src = p.read_text(encoding="utf-8")
         for raw in re.findall(r'hant\("((?:[^"\\]|\\.)*)"\)', src):
