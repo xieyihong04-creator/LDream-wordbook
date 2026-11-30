@@ -149,7 +149,7 @@ wb-test-core
   兩個 dump 解壓成 SQLite 後 `PRAGMA integrity_check=ok`，並用 `restore_drill.restore_one` 讀出資料。
 - 刪除：Turso `DELETE /organizations/xieih/databases/{name}`；
   刪除前再次以白名單校驗（不得為 `wb-u-*`、`wb-auth`、demo 帳號），結果資料庫數 **14 → 12**。
-- 剩餘：`wb-auth`、`wb-auth-test`、`wb-it-auth`、8 個 `wb-u-*` 用戶庫。
+- 剩餘：`wb-auth`、`wb-auth-test`、`wb-it-auth`、9 個 `wb-u-*` 用戶庫（共 12）。
 - 線上：`/healthz` 200；`demo_alice_2026`、`demo_bob_2026`、`demo_hant_2026` 登入與進度讀取正常。
 
 ## C. Hant 字體再裁剪（採用）
@@ -167,5 +167,7 @@ wb-test-core
 | **合計** | **3,545,612** | **1,854,148（−47.7%）** |
 
 - 覆蓋：UI 對照表＋詞典抽樣與全集仍為 **0 缺字**（測試通過）；簡中用戶字體不變。
+- 線上（commit `6de385a9`）：4 個字體皆 200，`serif-hant` 1,056,336 bytes、`sans-hant` 777,680 bytes；
+  瀏覽器實測繁中主介面字體鏈正常、無缺字方塊、Console 無錯誤。
 - 取捨：繁體粗體由瀏覽器合成（只影響 zh-Hant），換取首次載入少約 1.7MB。
 
