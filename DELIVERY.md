@@ -11,7 +11,7 @@
 | 上游 | https://github.com/QZLDream/LDream-wordbook （僅 fork，未 push 上游） |
 | 資料庫 | Turso，每用戶一個 SQLite 資料庫（遠端），本機僅為快照 |
 | 月費 | **$0**；全程未綁信用卡、未升級付費方案 |
-| 部署方式 | push → GitHub Actions pytest（45 tests）→ 觸發 Render 部署 |
+| 部署方式 | push → GitHub Actions pytest（69 tests）→ 觸發 Render 部署 |
 
 > 原定 Hugging Face Spaces 已不可行：2026-11-30 實測其建立 Docker Space 的 API 回傳
 > `HTTP 402 {"error":"Static Spaces are free... Docker Spaces on free cpu-basic requires a PRO subscription"}`。
@@ -21,8 +21,9 @@
 
 | 用戶名 | 密碼 | 用途 |
 |---|---|---|
-| `demo_alice_2026` | `LDream-demo-2026!` | 隔離測試 A（7 個詞、1 次複習） |
+| `demo_alice_2026` | `LDream-demo-2026!` | 隔離測試 A（詞庫 3849 筆，其中已學 20；含一本計劃詞書） |
 | `demo_bob_2026` | `LDream-demo-2026!` | 隔離測試 B（1 個詞） |
+| `demo_hant_2026` | `LDream-demo-2026!` | 繁體驗收（1 個詞、1 次複習；介面繁體、`ui_locale=auto`） |
 
 兩帳號資料彼此不可見；A 的詞 id 在 B 的庫中不存在，B 以 A 的 id 讀寫都會被拒。
 驗收後可自行改密碼（目前沒有密碼重設流程，見第 8 節）。
@@ -87,6 +88,7 @@
 | 4 | 原 pytest 全綠＋新增測試；桌面/`--browser` 不變 | 通過 | CI `45 passed`（含 auth/隔離/持久化整合測試）；本機離線 44 passed；`run.py --browser --no-open` 實測：首頁 200、帶 token API 200、無 token 403 |
 | 5 | 瀏覽器發音可用；$0、不綁卡 | 通過 | `/api/speak` 回傳 base64 MP3（hello 2,299 bytes）；Render/Turso 均免費層，未輸入支付資訊 |
 | 6 | 產出 DELIVERY.md | 通過 | 本文件 |
+| 7 | 繁體中文（第 11 節） | 通過 | 線上切繁、日文欄位 diff、新用戶跟隨瀏覽器、重啟後保留、簡中回歸均實測 |
 
 ## 6. 架構與實作
 
@@ -104,6 +106,8 @@
 - **安全**：生產不回傳 traceback；每帳號字體上限 10 個、總用量 300MB；請求 body 上限 16MB（字體 80MB）；
   CSP、`X-Frame-Options: DENY`、`nosniff`；備份 repo 強制檢查 private。
 - **CI/CD**：`.github/workflows/ci.yml`（pytest → Render 部署）、`backup.yml`、`restore.yml`、`keepalive.yml`。
+- **介面語言**：`users.locale` 附加欄位（`''` 跟隨瀏覽器／`zh-Hans`／`zh-Hant`）；`shici/i18n.py` 只在輸出層轉換；
+  `web_server` 在 `index.html` 注入 `<html lang>` 與 `data-locale`；不影響桌面版與舊客戶端。
 
 ## 7. 免費層上限與冷啟動
 
@@ -143,3 +147,64 @@
 - 把 103MB 內置詞典/語音移到物件儲存，縮小映像與冷啟動時間。
 - 快照增量同步（目前整庫拉取），支援更大資料量。
 - 用 Cloudflare 自訂網域與 WAF。
+
+## 11. 繁體中文介面
+
+### 使用方式
+登入後 → **設定 → LANGUAGE · 界面語言** → 選擇「简体中文 / 繁體中文 / 跟隨瀏覽器」。
+切換後頁面自動重新載入；選擇存在帳號庫（`users.locale`），重新部署或重啟後仍保留。
+
+- **新註冊用戶**：預設「跟隨瀏覽器」。`Accept-Language` 為 `zh-Hant` / `zh-TW` / `zh-HK` / `zh-MO` 顯示繁體，其餘簡體。
+- **既有用戶**：資料庫遷移時填入 `zh-Hans`，預設與改造前完全一致。
+- 桌面版與本機 `run.py --browser`：不注入 `data-locale`，固定簡中，行為不變。
+
+### 轉換範圍（顯示層，不改資料）
+| 會轉成繁體 | 不轉換（逐位元組不變） |
+|---|---|
+| 全部前端 UI（今日／複習／詞庫／統計／設定／彈窗／提示） | 日文詞頭、讀音、日文例句與日文欄位 |
+| 後端錯誤訊息、登入／註冊提示 | 英文原句、英文單詞與音標 |
+| 內置詞典中文釋義、例句中文譯文、詞根／近反義標註 | 用戶自建生詞、助記、例句、自訂釋義 |
+| 內置詞書標題／副標題 | API 協議值、枚舉、存儲鍵、`XMCS1.` 密鑰、`.xmdb` 格式 |
+
+技術實作：
+- `shici/i18n.py`：`s2twp`（介面／訊息）、`s2tw`（詞典，只換字形）、`LocalizedDictionary`（每用戶只讀視圖）、
+  `resolve_locale`／`browser_locale`。轉換結果有 LRU 快取。
+- 前端 `js/i18n.js`：540 條簡→繁對照表（預先用 s2twp 產生）＋ `hant()`／tagged template／`localizeStatic()`；
+  插值內容（單詞、用戶資料）原樣保留。
+- 搜索：詞庫只按詞條搜索（沒有中文釋義搜索路徑）。繁中輸入時額外帶一個內部 `q_alt`（t2s）做 OR 匹配，
+  原本的查詢詞照舊比對，因此日文詞不會被轉壞；舊客戶端不傳 `q_alt` 時行為不變。
+- 資料庫只多了 `users.locale`（`TEXT NOT NULL DEFAULT 'zh-Hans'`），無 schema 破壞、無資料遷移。
+- 部署依賴新增 `opencc-python-reimplemented`（純 Python、免費）；首次轉換會載入 OpenCC 字典，約多數十毫秒。
+
+### 字體（無缺字）
+- `serif-hant.woff2` 1.9MB、`sans-hant.woff2` 1.4MB：以 Noto Serif TC／Noto Sans TC 重建，涵蓋 UI＋詞典轉換後全集。
+- `serif-hant-x.woff2`（20KB）、`sans-hant-x.woff2`（16KB）：TC 字型缺少的 40 個字（多為日文新字體／生僻字）用 SC 字型補齊。
+- 只在 `html[data-locale="zh-Hant"]` 下接到字體棧最後，**簡中用戶看到的字體與現在完全相同**。
+- 自動化測試 `test_hant_fonts_exist_and_cover_ui_and_dictionary` 驗證 UI 對照表＋詞典抽樣 0 缺字；
+  本機瀏覽器實測設定頁與導航渲染正常、Console 無 error。
+
+### 驗收實測
+| 項目 | 結果 |
+|---|---|
+| 匿名 `Accept-Language: zh-TW` / `zh-CN` | 分別得到 `data-locale="zh-Hant"` / `"zh-Hans"` |
+| 既有帳號 `demo_alice_2026`、`demo_bob_2026` | 登入成功，遷移後預設 `zh-Hans`，與改造前一致 |
+| 切繁後 UI 與 API | `bootstrap.app=小夢的詞書`；釋義 `放棄、拋棄…`；錯誤訊息繁中 |
+| 日文紅線 | `勉強`、`べんきょうする` 與簡中帳號**逐位元組相同**；只有中文譯文轉繁 |
+| 新用戶跟隨瀏覽器 | `demo_hant_2026` 以 `zh-TW` 註冊 → 繁中介面、`ui_locale=auto` |
+| 進度格式 | 繁中帳號匯出密鑰仍為 `XMCS1.` 開頭；`.xmdb` magic 與檔名不變 |
+| 重啟／重新部署 | Render 重新部署後，`demo_hant_2026` 的 locale、1 個詞與複習進度仍在（見下方補充） |
+| 簡中回歸 | `demo_bob_2026` 介面與詞典釋義維持簡中 |
+| 測試 | 新增 24 個；CI 69 passed（離線 68＋整合 1） |
+
+### 已知誤差與補救
+- OpenCC 是規則／詞表轉換，少數詞可能有台灣用語轉換（例：在線→線上）或異體字差異（幺→么）。
+  這些只影響「顯示」，資料庫仍是原文。
+- **單詞補救**：詞庫 → 點開該詞 → 編輯「釋義」自行輸入繁體文字。自訂釋義優先於內置詞典，且**用戶內容不會被轉換**，
+  所以手動改過的詞條會完全照你輸入的樣子顯示。
+- 介面字串若要修正，改 `js/i18n.js` 對照表或 `shici/i18n.py` 後重新部署即可；不影響用戶資料。
+- 繁中首次載入會多下載約 3.4MB 字體（瀏覽器會快取）；簡中用戶不會下載。
+
+### 回滾
+1. 使用者層級：設定 → 界面語言 → 簡體中文（立即恢復，不需要部署）。
+2. 功能層級：`git revert <繁中 commit>` → push → CI 通過後自動重新部署。`users.locale` 欄位保留但不再使用，不影響任何資料。
+

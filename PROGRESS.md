@@ -31,3 +31,60 @@
 - `keepalive.yml`：每 10 分鐘保活（run 46420354203 成功）
 
 詳見 DELIVERY.md。
+
+---
+
+# 繁體中文支援（2026-11-30）
+
+## 狀態：完成並上線
+
+| 階段 | 內容 |
+|---|---|
+| P0 審計 | 前端 6 個頁面／9 個 JS 的中文字串、API 參數與存儲鍵清單；`dictionary.py` 中文欄位；字體缺字檢查 |
+| P1 後端 | `shici/i18n.py`（轉換＋每用戶詞典視圖）、`users.locale` 欄位與遷移、`<html lang/data-locale>` 注入、錯誤訊息轉換、搜索正規化 |
+| P2 前端 | `js/i18n.js` 對照表（540 條）＋ `hant()`／`localizeStatic()`；設定頁「LANGUAGE · 界面語言」；跟隨瀏覽器偵測 |
+| P3 字體 | 以 Noto Serif/Sans TC 重建 Hant 子集，另補 40 個 TC 缺字；只在 `html[data-locale="zh-Hant"]` 使用 |
+| P4 測試 | 新增 24 個測試；離線 68 passed，CI 含整合測試 69 passed |
+| P5 驗收 | Render 部署成功；線上切繁、日文欄位 diff、新用戶跟隨、簡中回歸、重啟後保留均實測通過 |
+
+## 架構與決策
+
+- **顯示層運行時轉換**：資料庫、schema、同步協議都不動。轉換只發生在輸出／畫面。
+- **後端**：`LocalizedDictionary` 是共享只讀詞典的每用戶視圖；只轉「中文釋義／例句中文譯文／詞根與近反義標註」。
+  日文詞頭、讀音、日文例句、英文原句，以及用戶自建的生詞／助記／例句／自訂釋義都不經過轉換。
+- **前端**：以 OpenCC s2twp 預先算好對照表（540 條），用 `hant()` 包住顯示字串；模板字串用 tagged template，
+  **插值（單詞、用戶內容）原樣保留**。API 參數、枚舉、比較值、`sessionStorage` 鍵都維持簡中／英文。
+- **字體**：`serif-hant.woff2`（1.9MB）、`sans-hant.woff2`（1.4MB）；TC 字型缺的 40 字由 SC 字型補成
+  `serif-hant-x.woff2`（20KB）、`sans-hant-x.woff2`（16KB）。簡中用戶的字體棧完全不變。
+- **搜索**：詞庫只按詞條搜索，沒有按中文釋義搜索的路徑。繁中輸入時額外傳一個內部 `q_alt`（t2s）做 OR 匹配，
+  原始查詢詞仍保留，因此日文詞（例：勉強）不會被轉壞。舊客戶端不傳 `q_alt` 時行為不變。
+- **設定儲存**：`users.locale`（`''` 跟隨瀏覽器／`zh-Hans`／`zh-Hant`）。舊帳號遷移預設 `zh-Hans`，
+  新註冊寫入 `''`；切換後重新載入頁面即生效，重啟／重新部署後保留。
+- **字串轉換引擎**：介面與系統訊息用 `s2twp`；詞典內容用 `s2tw`。
+
+### 轉換模式抽樣紀錄
+
+抽 400 條英文詞典釋義比較 `s2t` 與 `s2tw`，只有 7 條不同：`s2t` 會產生「在牀上、爲人、着火」等異體字，
+`s2tw` 給出台灣標準「在床上、為人、著火」；且需求向量「面条→麵條、里面→裡面」只有 `s2tw` 成立。
+因此詞典內容由預設的 `s2t` 微調為 `s2tw`（仍**不做詞彙替換**，例如軟件不會變軟體）。
+已知 OpenCC 偶發誤差（例：在線→線上、幺→么），補救方式見 DELIVERY 第 11 節。
+
+## 紅線保護（皆為自動化測試）
+
+- 日文欄位：`test_dictionary_chinese_converted_but_japanese_fields_identical`、`test_japanese_tokens_unchanged`
+- 用戶內容：`test_user_content_never_converted`（自訂釋義／助記／例句／自訂例句原樣）
+- 協議與格式：`test_protocol_values_and_progress_key_unchanged`（設定枚舉、`XMCS1.` 密鑰、`.xmdb` magic、檔名不變）
+- 字體：`test_hant_fonts_exist_and_cover_ui_and_dictionary`（UI＋詞典全集 0 缺字）
+- 對照表完整：`test_i18n_dictionary_covers_wrapped_ui_strings`
+
+## 線上驗收（https://ldream-wordbook.onrender.com）
+
+- 部署：commit `ec1e0ab`，Render 狀態 `live`，`/healthz` 200。
+- 匿名：`Accept-Language: zh-TW` → `data-locale="zh-Hant"`；`zh-CN` → `zh-Hans`。
+- 既有帳號 `demo_alice_2026`／`demo_bob_2026`：登入成功，預設仍為簡中（遷移值 `zh-Hans`）。
+- 切繁後：`bootstrap.app=小夢的詞書`、`locale=zh-Hant`；`lookup(en) 放棄/拋棄…`；
+  `lookup(ja) 勉強／べんきょうする` 與簡中帳號**逐位元組相同**，只有中文譯文變繁（學習／研究）。
+- 新帳號 `demo_hant_2026`（Accept-Language zh-TW 註冊）：介面繁中、`ui_locale=auto`；
+  加入 1 詞並複習 1 次，`XMCS1.` 進度密鑰可正常匯出。
+- 簡中回歸：`demo_bob_2026` 介面 `zh-Hans`、詞典釋義仍為簡中。
+
