@@ -107,13 +107,14 @@ if __name__ == "__main__":
     if a.hant_src:
         find = lambda pat: next(p for p in a.hant_src.iterdir() if re.search(pat, p.name))  # noqa: E731
         chars = hant_chars()
-        make(find(r"NotoSerifTC.*\.ttf$"), "serif-hant.woff2", chars, {"wght": (500, 900)})
-        make(find(r"NotoSansTC.*\.ttf$"), "sans-hant.woff2", chars, {"wght": (300, 800)})
+        # 繁體兜底字體固定字重：可變字型換成靜態實例，woff2 約小一半；粗體由瀏覽器合成
+        make(find(r"NotoSerifTC.*\.ttf$"), "serif-hant.woff2", chars, {"wght": 600})
+        make(find(r"NotoSansTC.*\.ttf$"), "sans-hant.woff2", chars, {"wght": 400})
         # 少數日文新字體 / 生僻字在 TC 字型裡沒有，用 SC 字型補一個很小的補充檔
         missing = chars - set(TTFont(OUT / "serif-hant.woff2").getBestCmap())
         if missing:
-            make(find(r"NotoSerifSC.*\.ttf$"), "serif-hant-x.woff2", missing, {"wght": (500, 900)})
-            make(find(r"NotoSansSC.*\.ttf$"), "sans-hant-x.woff2", missing, {"wght": (300, 800)})
+            make(find(r"NotoSerifSC.*\.ttf$"), "serif-hant-x.woff2", missing, {"wght": 600})
+            make(find(r"NotoSansSC.*\.ttf$"), "sans-hant-x.woff2", missing, {"wght": 400})
         raise SystemExit(0)
     if not a.src:
         ap.error("需要 --src 或 --hant-src")

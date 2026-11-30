@@ -90,3 +90,82 @@
   加入 1 詞並複習 1 次，`XMCS1.` 進度密鑰可正常匯出。
 - 簡中回歸：`demo_bob_2026` 介面 `zh-Hans`、詞典釋義仍為簡中。
 
+---
+
+# 收尾三件事（2026-11-30）
+
+## A. 登入頁簡繁一致化
+
+- `login.html` 改為簡中來源字串，由伺服端比照 `index.html` 注入 `<html lang>` 與 `data-locale`
+  （匿名看 `Accept-Language`、已登入看 `users.locale`）。
+- `login.js` 改為 ES module，接入 `js/i18n.js`：`hant()` 包住顯示字串、`localizeStatic()` 轉靜態文字；
+  對照表補上登入頁字串（目前 557 條）。
+- `/auth/login`、`/auth/register` 與其他錯誤訊息：來源改為簡中，回傳時依 locale 轉換
+  （繁中用 s2twp，簡中用 t2s）。API 路徑、JSON 鍵、cookie 名、協議值均未改動。
+- 新增 4 個測試（登入頁 locale 注入、註冊錯誤雙語、登入頁字串覆蓋、HTML 來源為簡中）。
+- 本地：離線 72 passed；CI 73 passed（含整合 1）。
+- 線上（commit `9e4e80cf`）：匿名 `/login.html` 以 `zh-CN` / `zh-TW` 分別得到
+  `data-locale="zh-Hans"` / `"zh-Hant"`；登入與註冊錯誤訊息雙語正確；demo 帳號登入正常。
+
+## B. Turso 測試庫清理（刪除前名單）
+
+清理前 Turso 全部資料庫（共 14 個，僅列名稱）：
+
+```
+wb-auth
+wb-auth-test
+wb-it-auth
+wb-smoke
+wb-test-core
+wb-u-22f109e7d741
+wb-u-28fbc9aedda3
+wb-u-4987efec8edc
+wb-u-842adeb5da33
+wb-u-879fe73954ce
+wb-u-9b50c6861796
+wb-u-a203581c76a9
+wb-u-d9aa98982251
+wb-u-ed584a069a4c
+```
+
+符合授權範圍、預計備份後刪除（2 個）：
+
+```
+wb-smoke
+wb-test-core
+```
+
+`wb-auth-test`、`wb-it-auth` 不符合本次授權的命名規則（`wb-test-*` / `wb-smoke-*`），**不刪除**；
+所有 `wb-u-*` 用戶庫與 `wb-auth` 一律不碰。
+
+### 執行結果
+
+- 備份：私有庫 `xieyihong04-creator/wordbook-backups`，commit `34a7227`，
+  目錄 `testdb-archive/2026-11-30/`：
+  - `wb-smoke.sql.gz`（12,239 bytes）
+  - `wb-test-core.sql.gz`（1,568 bytes）
+  - `manifest.json`（含各庫列數與 sha256）
+- 驗證：三份檔案以 GitHub Contents API 重新下載，sha256 與本地一致；
+  兩個 dump 解壓成 SQLite 後 `PRAGMA integrity_check=ok`，並用 `restore_drill.restore_one` 讀出資料。
+- 刪除：Turso `DELETE /organizations/xieih/databases/{name}`；
+  刪除前再次以白名單校驗（不得為 `wb-u-*`、`wb-auth`、demo 帳號），結果資料庫數 **14 → 12**。
+- 剩餘：`wb-auth`、`wb-auth-test`、`wb-it-auth`、8 個 `wb-u-*` 用戶庫。
+- 線上：`/healthz` 200；`demo_alice_2026`、`demo_bob_2026`、`demo_hant_2026` 登入與進度讀取正常。
+
+## C. Hant 字體再裁剪（採用）
+
+- 方法：把 Noto Serif/Sans TC 可變字型固定成單一字重（襯線 600、無襯線 400）再裁成 woff2；
+  TC 缺的 40 字仍由 SC 補充檔提供（`-x`）。
+- 結果（gzip 後 woff2）：
+
+| 檔案 | 之前 | 之後 |
+|---|---|---|
+| `serif-hant.woff2` | 2,025,856 | 1,056,336 |
+| `sans-hant.woff2` | 1,484,260 | 777,680 |
+| `serif-hant-x.woff2` | 20,032 | 11,388 |
+| `sans-hant-x.woff2` | 15,464 | 8,744 |
+| **合計** | **3,545,612** | **1,854,148（−47.7%）** |
+
+- 覆蓋：UI 對照表＋詞典抽樣與全集仍為 **0 缺字**（測試通過）；簡中用戶字體不變。
+- 取捨：繁體粗體由瀏覽器合成（只影響 zh-Hant），換取首次載入少約 1.7MB。
+

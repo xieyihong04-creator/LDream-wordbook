@@ -11,7 +11,7 @@
 | 上游 | https://github.com/QZLDream/LDream-wordbook （僅 fork，未 push 上游） |
 | 資料庫 | Turso，每用戶一個 SQLite 資料庫（遠端），本機僅為快照 |
 | 月費 | **$0**；全程未綁信用卡、未升級付費方案 |
-| 部署方式 | push → GitHub Actions pytest（69 tests）→ 觸發 Render 部署 |
+| 部署方式 | push → GitHub Actions pytest（73 tests）→ 觸發 Render 部署 |
 
 > 原定 Hugging Face Spaces 已不可行：2026-11-30 實測其建立 Docker Space 的 API 回傳
 > `HTTP 402 {"error":"Static Spaces are free... Docker Spaces on free cpu-basic requires a PRO subscription"}`。
@@ -56,6 +56,7 @@
 - **位置**：private repo `xieyihong04-creator/wordbook-backups`（API 已驗證 `private=true`）
 - **內容**：`backups/YYYY-MM-DD/wb-auth.sql.gz`、`wb-u-*.sql.gz`、`manifest.json`
 - **排程**：GitHub Actions `backup.yml`，每天 18:00 UTC（台北 02:00）；保留 30 天
+- **測試庫封存**：`testdb-archive/YYYY-MM-DD/`（2026-11-30 已封存 `wb-smoke`、`wb-test-core` 後刪除，見第 11 節）
 - **首次實跑**：run `46420349276`（成功），2026-11-30 共 7 個庫（帳號庫 + 6 個用戶庫）
 - **恢復演練**：`restore-drill` workflow，run `46420512062`（成功）。實際還原為本機 SQLite 並用
   `Core` 讀出進度，逐庫核對：
@@ -127,8 +128,9 @@
 - 採群組級 Turso token 存放於 Render 環境變數；更高隔離可改為每庫 token（需另存管理）。
 - 每次 Core 開啟會拉完整快照；單用戶資料量大時首次開啟會變慢（目前每庫 < 2MB）。
 - 免費層可能隨時重啟；進度以 Turso 為準，已提交的資料不會遺失。
-- 測試過程在 Turso 留下 `wb-smoke`、`wb-test-core`、`wb-auth-test`、`wb-it-auth` 等測試庫；
-  未刪除（刪庫屬不可逆操作）。可在確認後清理。
+- 測試庫已於 2026-11-30 清理：`wb-smoke`、`wb-test-core` 先封存到私有備份庫 `testdb-archive/2026-11-30/`
+  並驗證可還原，再自 Turso 刪除（資料庫數 14 → 12）。`wb-auth-test`、`wb-it-auth` 不符合本次授權的
+  命名規則（`wb-test-*` / `wb-smoke-*`），保留未動。
 - Hugging Face 探測期間可能留下空的 static Space；未使用、未放任何資料。
 
 ## 9. 回滾方法
@@ -155,6 +157,7 @@
 切換後頁面自動重新載入；選擇存在帳號庫（`users.locale`），重新部署或重啟後仍保留。
 
 - **新註冊用戶**：預設「跟隨瀏覽器」。`Accept-Language` 為 `zh-Hant` / `zh-TW` / `zh-HK` / `zh-MO` 顯示繁體，其餘簡體。
+- **登入／註冊頁**：也由伺服端注入同一 locale；`login.js` 接入 `js/i18n.js`，登入／註冊／錯誤訊息都依語言顯示。
 - **既有用戶**：資料庫遷移時填入 `zh-Hans`，預設與改造前完全一致。
 - 桌面版與本機 `run.py --browser`：不注入 `data-locale`，固定簡中，行為不變。
 
@@ -169,7 +172,7 @@
 技術實作：
 - `shici/i18n.py`：`s2twp`（介面／訊息）、`s2tw`（詞典，只換字形）、`LocalizedDictionary`（每用戶只讀視圖）、
   `resolve_locale`／`browser_locale`。轉換結果有 LRU 快取。
-- 前端 `js/i18n.js`：540 條簡→繁對照表（預先用 s2twp 產生）＋ `hant()`／tagged template／`localizeStatic()`；
+- 前端 `js/i18n.js`：557 條簡→繁對照表（預先用 s2twp 產生）＋ `hant()`／tagged template／`localizeStatic()`；
   插值內容（單詞、用戶資料）原樣保留。
 - 搜索：詞庫只按詞條搜索（沒有中文釋義搜索路徑）。繁中輸入時額外帶一個內部 `q_alt`（t2s）做 OR 匹配，
   原本的查詢詞照舊比對，因此日文詞不會被轉壞；舊客戶端不傳 `q_alt` 時行為不變。
@@ -177,8 +180,9 @@
 - 部署依賴新增 `opencc-python-reimplemented`（純 Python、免費）；首次轉換會載入 OpenCC 字典，約多數十毫秒。
 
 ### 字體（無缺字）
-- `serif-hant.woff2` 1.9MB、`sans-hant.woff2` 1.4MB：以 Noto Serif TC／Noto Sans TC 重建，涵蓋 UI＋詞典轉換後全集。
-- `serif-hant-x.woff2`（20KB）、`sans-hant-x.woff2`（16KB）：TC 字型缺少的 40 個字（多為日文新字體／生僻字）用 SC 字型補齊。
+- `serif-hant.woff2` 1.03MB、`sans-hant.woff2` 0.76MB：以 Noto Serif TC／Noto Sans TC 重建，涵蓋 UI＋詞典轉換後全集。
+- `serif-hant-x.woff2`（11KB）、`sans-hant-x.woff2`（9KB）：TC 字型缺少的 40 個字（多為日文新字體／生僻字）用 SC 字型補齊。
+- 為縮小體積，TC 字型固定為單一字重（襯線 600、無襯線 400），繁體粗體由瀏覽器合成；合計 3.55MB → 1.85MB（−47.7%）。
 - 只在 `html[data-locale="zh-Hant"]` 下接到字體棧最後，**簡中用戶看到的字體與現在完全相同**。
 - 自動化測試 `test_hant_fonts_exist_and_cover_ui_and_dictionary` 驗證 UI 對照表＋詞典抽樣 0 缺字；
   本機瀏覽器實測設定頁與導航渲染正常、Console 無 error。
@@ -194,7 +198,9 @@
 | 進度格式 | 繁中帳號匯出密鑰仍為 `XMCS1.` 開頭；`.xmdb` magic 與檔名不變 |
 | 重啟／重新部署 | commit `7f44493` 重新部署後，`demo_hant_2026` 的 locale、1 個詞與 1 次複習仍在；`demo_alice_2026` 的 `zh-Hant` 設定也在（請求標頭為 zh-CN 時仍顯示繁中） |
 | 簡中回歸 | `demo_bob_2026` 介面與詞典釋義維持簡中 |
-| 測試 | 新增 24 個；CI 69 passed（離線 68＋整合 1） |
+| 登入頁 | `/login.html`：`zh-CN` → `zh-Hans`、`zh-TW` → `zh-Hant`；登入／註冊錯誤訊息雙語正確 |
+| 測試庫清理 | `wb-smoke`、`wb-test-core` 已封存至私有庫並刪除；Turso 14 → 12；demo 帳號不受影響 |
+| 測試 | 新增 28 個；CI 73 passed（離線 72＋整合 1） |
 
 ### 已知誤差與補救
 - OpenCC 是規則／詞表轉換，少數詞可能有台灣用語轉換（例：在線→線上）或異體字差異（幺→么）。
