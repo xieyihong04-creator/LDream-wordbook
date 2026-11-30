@@ -1,0 +1,145 @@
+# DELIVERY — LDream-wordbook 多用戶網頁版
+
+## 1. 上線資訊
+
+| 項目 | 內容 |
+|---|---|
+| 公開網址 | https://ldream-wordbook.onrender.com |
+| 健康檢查 | https://ldream-wordbook.onrender.com/healthz |
+| 託管 | Render Free Web Service（Docker，Singapore，免費層） |
+| 程式碼 | https://github.com/xieyihong04-creator/LDream-wordbook （分支 `web-multiuser`，`main` 同步） |
+| 上游 | https://github.com/QZLDream/LDream-wordbook （僅 fork，未 push 上游） |
+| 資料庫 | Turso，每用戶一個 SQLite 資料庫（遠端），本機僅為快照 |
+| 月費 | **$0**；全程未綁信用卡、未升級付費方案 |
+| 部署方式 | push → GitHub Actions pytest（45 tests）→ 觸發 Render 部署 |
+
+> 原定 Hugging Face Spaces 已不可行：2026-11-30 實測其建立 Docker Space 的 API 回傳
+> `HTTP 402 {"error":"Static Spaces are free... Docker Spaces on free cpu-basic requires a PRO subscription"}`。
+> 依你的選擇改用 Render 免費層；架構、Dockerfile、CI、備份流程均保留。
+
+## 2. 測試帳號（僅供驗收，資料為測試資料）
+
+| 用戶名 | 密碼 | 用途 |
+|---|---|---|
+| `demo_alice_2026` | `LDream-demo-2026!` | 隔離測試 A（7 個詞、1 次複習） |
+| `demo_bob_2026` | `LDream-demo-2026!` | 隔離測試 B（1 個詞） |
+
+兩帳號資料彼此不可見；A 的詞 id 在 B 的庫中不存在，B 以 A 的 id 讀寫都會被拒。
+驗收後可自行改密碼（目前沒有密碼重設流程，見第 8 節）。
+
+## 3. Secrets 清單（只列名稱，不含值）
+
+### GitHub Actions（repo secrets）
+- `RENDER_API_KEY`：觸發部署
+- `RENDER_SERVICE_ID`：Render 服務 ID
+- `APP_URL`：keep-alive 位址
+- `TURSO_ORG`、`TURSO_GROUP`
+- `TURSO_API_TOKEN`：建庫／列庫（CI、備份）
+- `TURSO_DB_TOKEN`：群組資料庫連線憑證（執行期、備份）
+- `BACKUP_REPO`、`GH_PAT`：私有備份 repo 的 clone／push
+- `SESSION_SECRET`：預留（目前會話用隨機 token + 伺服器端存儲，不依賴它）
+- `HF_TOKEN`：僅用於初期政策驗證，目前已無 workflow 使用（保留未刪）
+
+### Render 環境變數（Service → Environment）
+- `TURSO_ORG`、`TURSO_GROUP`、`TURSO_API_TOKEN`、`TURSO_DB_TOKEN`
+- `COOKIE_SECURE=1`、`DATA_DIR=/tmp/wordbook`、`PYTHONUNBUFFERED=1`
+- `PORT` 由 Render 自動注入
+
+### 本機
+- `/workspace/.secrets.env`（600，repo 外，不進 commit）
+
+所有 token 均未出現在 commit、日誌、PROGRESS.md 或本文件；已用 `git grep` 掃描確認。
+
+## 4. 每日備份與恢復
+
+- **位置**：private repo `xieyihong04-creator/wordbook-backups`（API 已驗證 `private=true`）
+- **內容**：`backups/YYYY-MM-DD/wb-auth.sql.gz`、`wb-u-*.sql.gz`、`manifest.json`
+- **排程**：GitHub Actions `backup.yml`，每天 18:00 UTC（台北 02:00）；保留 30 天
+- **首次實跑**：run `46420349276`（成功），2026-11-30 共 7 個庫（帳號庫 + 6 個用戶庫）
+- **恢復演練**：`restore-drill` workflow，run `46420512062`（成功）。實際還原為本機 SQLite 並用
+  `Core` 讀出進度，逐庫核對：
+  - `wb-auth`：2 users / 7 sessions
+  - `wb-u-28fbc9aedda3`：7 items、1 card、1 log，home `{new:6, learning:1, done:1, total:7}`
+  - 其餘 5 個用戶庫 items/cards/logs 與 manifest 一致
+  - 結論：`restore drill OK: 7 database(s)`
+
+### 手動恢復步驟
+1. 從私有 repo 取得 `backups/<日期>/<db>.sql.gz`。
+2. 演練／本地檢查：
+   ```bash
+   python deploy/restore_drill.py --dir backups/<日期> --db all
+   ```
+3. 生產還原（會覆蓋資料，依紅線需先確認）：
+   ```bash
+   turso db create wb-u-<id>-restored --group wordbook
+   gunzip -c wb-u-<id>.sql.gz | turso db shell wb-u-<id>-restored
+   # 更新該用戶在 wb-auth.users.db_url 的位址，再重新登入
+   ```
+   帳號庫 `wb-auth` 同理；恢復後請重啟服務讓快照重新拉取。
+
+## 5. 驗收實測紀錄
+
+| # | 標準 | 結果 | 證據 |
+|---|---|---|---|
+| 1 | 公網可註冊/登入；A 讀不到 B | 通過 | 兩帳號已建立；A 有 7 詞、B 有 1 詞；B 用 A 的 id 呼叫 `/api/item` 得到 null，`/api/answer` 得到「词条不存在」；未登入 `/api/items` 回 401 |
+| 2 | 寫入進度 → 重啟/重新部署 → 仍在 | 通過 | 寫入後 home `{new:6,learning:1,done:1,total:7}`；CI 觸發 Render 重新部署後，以同一個 cookie 載入 `/api/home` 仍為相同數字，`/api/items` 仍為 7 筆 |
+| 3 | 每日備份到私有 repo＋恢復演練 | 通過 | 備份 run `46420349276`；私有 repo 已確認；恢復 run `46420512062` 全數通過 |
+| 4 | 原 pytest 全綠＋新增測試；桌面/`--browser` 不變 | 通過 | CI `45 passed`（含 auth/隔離/持久化整合測試）；本機離線 44 passed；`run.py --browser --no-open` 實測：首頁 200、帶 token API 200、無 token 403 |
+| 5 | 瀏覽器發音可用；$0、不綁卡 | 通過 | `/api/speak` 回傳 base64 MP3（hello 2,299 bytes）；Render/Turso 均免費層，未輸入支付資訊 |
+| 6 | 產出 DELIVERY.md | 通過 | 本文件 |
+
+## 6. 架構與實作
+
+- **入口分離**：桌面／本機瀏覽器仍走 `shici/__main__.py` 與 `shici/server.py`（127.0.0.1 + 每次啟動隨機 token）。
+  多用戶版只由 `web_server.py` 啟動，不改動桌面行為。
+- **認證**：argon2id 密碼雜湊；伺服器端會話（cookie 只放隨機 token，DB 存 SHA-256）；
+  `HttpOnly; Secure; SameSite=Lax`；登入失敗 5 次鎖 15 分鐘；POST 檢查 Origin 與 JSON Content-Type。
+- **隔離**：每次 API 依 session 找用戶，Core 只綁定該用戶的 Turso 庫；沒有任何 API 接受 user/id 參數，
+  字體與上傳目錄亦按用戶分開。Core 以 LRU（6 個）控制記憶體。
+- **持久化**：`shici/turso.py` 以 Turso Hrana v2 HTTP pipeline 實作：
+  開啟時一次請求拉完整快照；`commit()` 先在遠端 baton 事務提交，成功才提交本地。
+  這讓 `core.py` 的 118 處 sqlite3 呼叫完全不改，且本機／線上走同一條路徑。
+  > 未採用 libsql 嵌入式副本的原因：此環境只能經 HTTP 代理出網，libsql 的 Rust 網路層會直連而被攔；
+  > 改用官方 HTTP 協議後，本機能完整測到與線上一樣的同步邏輯。
+- **安全**：生產不回傳 traceback；每帳號字體上限 10 個、總用量 300MB；請求 body 上限 16MB（字體 80MB）；
+  CSP、`X-Frame-Options: DENY`、`nosniff`；備份 repo 強制檢查 private。
+- **CI/CD**：`.github/workflows/ci.yml`（pytest → Render 部署）、`backup.yml`、`restore.yml`、`keepalive.yml`。
+
+## 7. 免費層上限與冷啟動
+
+| 項目 | 限制 |
+|---|---|
+| Render Free | 750 實例小時/月、512MB RAM、0.1 CPU、無持久磁碟、15 分鐘閒置休眠、喚醒約 1 分鐘；可能隨時重啟 |
+| keep-alive | 每 10 分鐘打 `/healthz`，約 744 小時/月，貼近 750 上限；若當月用盡，服務暫停至下月 |
+| Turso Free | 100 個資料庫、5GB、每月 3GB 同步流量、1000 萬列寫入；目前約 9 個庫 |
+| 容量推算 | 1 個帳號庫 + 每用戶 1 庫 → 約 99 個註冊用戶 |
+| GitHub Actions | 排程 workflow 在 repo 連續 60 天無活動後可能被停用；push 一次即可恢復 |
+| 冷啟動 | keep-alive 正常時無感；若中斷，首個請求可能等待 30–60 秒（Render 啟動＋Turso 快照） |
+
+## 8. 已知限制
+
+- 沒有密碼重設／Email 驗證／2FA；忘記密碼需管理員手動處理。
+- 登入限速在記憶體中，服務重啟後歸零。
+- 採群組級 Turso token 存放於 Render 環境變數；更高隔離可改為每庫 token（需另存管理）。
+- 每次 Core 開啟會拉完整快照；單用戶資料量大時首次開啟會變慢（目前每庫 < 2MB）。
+- 免費層可能隨時重啟；進度以 Turso 為準，已提交的資料不會遺失。
+- 測試過程在 Turso 留下 `wb-smoke`、`wb-test-core`、`wb-auth-test`、`wb-it-auth` 等測試庫；
+  未刪除（刪庫屬不可逆操作）。可在確認後清理。
+- Hugging Face 探測期間可能留下空的 static Space；未使用、未放任何資料。
+
+## 9. 回滾方法
+
+1. **最快**：Render Dashboard → 服務 → Deploys → 對上一個成功部署按 Rollback（免費層保留最近兩次）。
+2. **程式回滾**：`git revert <commit>` → push → CI 測試通過後自動重新部署。
+3. **資料**：回滾程式不影響 Turso；schema 變更均為 `IF NOT EXISTS` / 新增欄位，舊版仍可讀。
+4. **完全重建**：用本 repo 的 Dockerfile 在 Render 新建服務，設定第 3 節環境變數即可；資料仍在 Turso。
+
+## 10. 後續可選優化
+
+- 密碼重設（Email 或一次性代碼）、GitHub OAuth（需人工建 OAuth app）。
+- 每用戶獨立 Turso token、資料庫加密、備份再加一層加密。
+- 管理後台：用戶列表、額度、刪除測試庫。
+- 監控告警（Render events + UptimeRobot）與每日備份失敗通知。
+- 把 103MB 內置詞典/語音移到物件儲存，縮小映像與冷啟動時間。
+- 快照增量同步（目前整庫拉取），支援更大資料量。
+- 用 Cloudflare 自訂網域與 WAF。

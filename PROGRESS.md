@@ -1,38 +1,33 @@
 # PROGRESS
 
-## 目前狀態
-- P0 偵察：完成
-- P1 多用戶後端：完成（本機實測通過）
-- P2 持久化：完成（Turso 同步層，本機重啟存活實測通過）
-- P3 部署：**受阻，等待用戶決策**
-- P4 CI / 備份：程式與 workflow 設計完成，待部署後接上
-- P5 驗收 / DELIVERY.md：待部署
+## 目前狀態：全部完成
+- P0 偵察：完成（上游 v1.1.6，基線 39 passed）
+- P1 多用戶後端：完成
+- P2 持久化：完成（Turso，重啟存活實測通過）
+- P3 部署：完成（Render Free，https://ldream-wordbook.onrender.com）
+- P4 CI／備份／keep-alive：完成（每日備份＋恢復演練已實跑）
+- P5 驗收／DELIVERY.md：完成
 
-## 已完成（可重現）
-- 基線：上游 v1.1.6，Python 3.12，`pytest` 39 passed；新增測試後離線 44 passed。
-- 新增 `shici/turso.py`：Turso Hrana v2 HTTP 同步層，Core 仍使用 sqlite3；
-  開啟時拉遠端快照、`commit()` 時於遠端事務提交，失敗即拋錯不假成功。
-  本地 `--browser` / 桌面模式完全不變。
-- 新增 `shici/accounts.py`：argon2id 密碼、伺服器端會話（cookie 只存隨機 token）、登入限速、
-  每用戶自動建立 Turso 資料庫。
-- 新增 `shici/webserver.py`、`web_server.py`：cookie 認證、每用戶 Core LRU、字體/上傳隔離與配額、
-  生產環境不回傳 traceback、`/healthz`。
-- 前端新增登入/註冊頁、401 自動導向、設定頁登出；`/api/speak` 瀏覽器發音沿用。
-- 測試：`tests/test_auth_unit.py`（離線）、`tests/test_web_integration.py`（Turso 實測：
-  兩帳號隔離、重啟後進度與會話仍存在、發音回傳 MP3）。
-- Dockerfile / requirements-web.txt 完成。
+## 關鍵結果
+- 測試：CI 45 passed（含 auth、隔離、持久化、發音整合測試）；本機離線 44 passed。
+- 隔離：兩個測試帳號互相讀不到；以對方 item id 讀寫均被拒。
+- 持久化：寫入後經 CI 觸發重新部署，cookie 會話與進度數字完全一致。
+- 備份：private repo `xieyihong04-creator/wordbook-backups`，2026-11-30 共 7 庫；
+  restore drill 成功還原並用 Core 驗證進度。
+- 發音：`/api/speak` 回傳 base64 MP3。
+- 桌面模式：`run.py --browser --no-open` 實測 token 驗證正常（無 token 403），程式未改行為。
 
-## 阻塞原因（2026-11-30 實測）
-Hugging Face 已變更免費層政策。從 GitHub Actions 實際呼叫建立 Space API 得到：
+## 重大決策紀錄
+- Hugging Face 已改政策：免費 Docker/Gradio Space 需 PRO（API 實測 402）。
+  經用戶選擇，改用 Render Free（$0、不綁卡）。
+- Turso 同步採 Hrana v2 HTTP（而非 libsql 嵌入式副本），因其在受限網路下可測、
+  且本機與線上走路徑一致；Core 的 sqlite3 呼叫完全不改。
+- 內置詞典/語音仍為共享唯讀；每用戶一個 Turso 庫、獨立資料目錄。
 
-```
-HTTP 402
-{"error":"Static Spaces are free for everyone, but hosting Gradio and Docker Spaces
-on free cpu-basic requires a PRO subscription. Subscribe at https://huggingface.co/pro"}
-```
+## 相關 workflow（GitHub Actions）
+- `ci.yml`：pytest → Render 部署（run 46420322420 成功）
+- `backup.yml`：每日 18:00 UTC（run 46420349276 成功）
+- `restore.yml`：手動恢復演練（run 46420512062 成功）
+- `keepalive.yml`：每 10 分鐘保活（run 46420354203 成功）
 
-因此「HF Spaces Docker + $0 + 不綁卡」已不可行（Static Space 仍免費，但無法執行本專案的 Python 後端）。
-全程未輸入任何支付資訊、未升級方案、未綁卡。
-
-## 待決策
-見對話中的託管方案選項（Render 免費層 / HF PRO / 自架 + Tunnel / 暫緩部署）。
+詳見 DELIVERY.md。
