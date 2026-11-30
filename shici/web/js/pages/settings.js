@@ -247,6 +247,11 @@ export async function mount(root) {
     group(5.5, "UPDATE · 更新",
       row("自动检查更新", "每次打开程序时联网看一下 GitHub 上有没有新版本。只读取版本号，不上传任何数据。", flag("update_check", "自动检查更新")),
       row("检查更新", `当前版本 v${app.info.version || ""}。也可以去 GitHub 或百度网盘直接下载最新版。`, act("立即检查", () => checkUpdate(true)))),
+    app.webUser ? group(5.8, "ACCOUNT · 帳號",
+      row("目前登入", app.webUser, act("登出", async () => {
+        try { await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch { /* 忽略 */ }
+        location.href = "/login.html";
+      }))) : null,
     group(6, "ABOUT · 关于",
       h("div", { class: "about-logo", role: "img", "aria-label": "L.Dream" }),
       h("div", { class: "about-links" },

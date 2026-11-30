@@ -1,0 +1,323 @@
+"""多用戶 Web 服務：cookie 會話、每用戶一個 Core（LRU）、靜態檔案與發音。
+
+桌面版仍用 server.py（127.0.0.1 + 每次啟動隨機 token），這裡是獨立入口，
+只在 web_server.py 啟動時使用，兩者互不影響。
+"""
+from __future__ import annotations
+
+import json
+import logging
+import mimetypes
+import os
+import secrets
+import threading
+import time
+import traceback
+from collections import OrderedDict
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+from .accounts import AccountStore, AuthError
+from .core import ApiError, Core
+from .dictionary import Dictionary
+from .paths import resource_dir
+from .server import MIME
+from .turso import RemoteError
+
+LOG = logging.getLogger("shici.web")
+COOKIE = "wb_session"
+MAX_BODY = 16 * 1024 * 1024
+FONT_BODY = 80 * 1024 * 1024
+MAX_FONTS = 10
+MAX_USER_BYTES = 300 * 1024 * 1024
+
+
+class CorePool:
+    """每個用戶一個 Core；太久沒用就關掉，內存不會隨用戶數無限增長。"""
+
+    def __init__(self, root: Path, dictionary: Dictionary, db_token: str, size: int = 6):
+        self.root = Path(root)
+        self.dict = dictionary
+        self.token = db_token
+        self.size = size
+        self._items: "OrderedDict[str, Core]" = OrderedDict()
+        self._lock = threading.RLock()
+
+    def get(self, user: dict) -> Core:
+        uid = user["id"]
+        with self._lock:
+            core = self._items.pop(uid, None)
+            if core is None:
+                core = Core(self.root / uid, dictionary=self.dict, db_url=user["db_url"], db_token=self.token)
+            self._items[uid] = core
+            while len(self._items) > self.size:
+                _, old = self._items.popitem(last=False)
+                try:
+                    old.close()
+                except Exception:
+                    LOG.exception("關閉閑置 Core 失敗")
+            return core
+
+    def drop(self, uid: str) -> None:
+        with self._lock:
+            core = self._items.pop(uid, None)
+        if core:
+            try:
+                core.close()
+            except Exception:
+                LOG.exception("關閉 Core 失敗")
+
+    def close(self) -> None:
+        with self._lock:
+            items = list(self._items.values())
+            self._items.clear()
+        for core in items:
+            try:
+                core.close()
+            except Exception:
+                LOG.exception("關閉 Core 失敗")
+
+
+class WebServer:
+    def __init__(self, accounts: AccountStore, data_root: Path | str, port: int = 7860,
+                 db_token: str = "", web_dir: Path | None = None, cookie_secure: bool = True):
+        self.accounts = accounts
+        self.data_root = Path(data_root)
+        self.data_root.mkdir(parents=True, exist_ok=True)
+        self.web = (web_dir or resource_dir() / "web").resolve()
+        self.dictionary = Dictionary()
+        self.pool = CorePool(self.data_root / "users", self.dictionary, db_token)
+        self.cookie_secure = cookie_secure
+        self._reg: dict[str, list[float]] = {}
+        self._reg_lock = threading.Lock()
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, fmt, *args):
+                LOG.info("%s %s", self.address_string(), fmt % args)
+
+            # ---------------------------------------------------- 基礎輸出
+            def _send(self, code: int, body: bytes, ctype: str, cache: str = "no-store", extra: dict | None = None):
+                try:
+                    self.send_response(code)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Cache-Control", cache)
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("Referrer-Policy", "same-origin")
+                    self.send_header("X-Frame-Options", "DENY")
+                    for k, v in (extra or {}).items():
+                        self.send_header(k, v)
+                    self.end_headers()
+                    if self.command != "HEAD":
+                        self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            def _json(self, code: int, obj, extra: dict | None = None):
+                self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
+                           "application/json; charset=utf-8", extra=extra)
+
+            def _cookie_token(self) -> str | None:
+                raw = self.headers.get("Cookie")
+                if not raw:
+                    return None
+                jar = SimpleCookie()
+                try:
+                    jar.load(raw)
+                except Exception:
+                    return None
+                morsel = jar.get(COOKIE)
+                return morsel.value if morsel else None
+
+            def _user(self) -> dict | None:
+                return outer.accounts.user_for_token(self._cookie_token())
+
+            def _set_cookie(self, token: str) -> dict:
+                bits = [f"{COOKIE}={token}", "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=2592000"]
+                if outer.cookie_secure:
+                    bits.append("Secure")
+                return {"Set-Cookie": "; ".join(bits)}
+
+            def _clear_cookie(self) -> dict:
+                bits = [f"{COOKIE}=", "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=0"]
+                if outer.cookie_secure:
+                    bits.append("Secure")
+                return {"Set-Cookie": "; ".join(bits)}
+
+            def _origin_ok(self) -> bool:
+                origin = self.headers.get("Origin")
+                if not origin:
+                    return True  # curl / 同源舊瀏覽器
+                host = self.headers.get("Host") or ""
+                try:
+                    o = urlparse(origin)
+                except ValueError:
+                    return False
+                return o.netloc.lower() == host.lower() and o.scheme in ("http", "https")
+
+            def _body(self, limit: int) -> dict:
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > limit:
+                    raise AuthError("請求內容太大", 413)
+                if n <= 0:
+                    return {}
+                raw = self.rfile.read(n)
+                try:
+                    data = json.loads(raw.decode("utf-8"))
+                except Exception:
+                    raise AuthError("請求格式不正確", 400) from None
+                if not isinstance(data, dict):
+                    raise AuthError("請求格式不正確", 400)
+                return data
+
+            def _security_headers(self, ctype: str) -> dict:
+                if not ctype.startswith("text/html"):
+                    return {}
+                return {"Content-Security-Policy":
+                        "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; "
+                        "style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; "
+                        "font-src 'self' data:; frame-ancestors 'none'",}
+
+            # ---------------------------------------------------- GET
+            def do_HEAD(self):
+                self.do_GET()
+
+            def do_GET(self):
+                path = self.path.split("?", 1)[0]
+                if path == "/healthz":
+                    return self._json(200, {"ok": True})
+                if path == "/auth/me":
+                    user = self._user()
+                    if not user:
+                        return self._json(401, {"ok": False, "error": "未登入"})
+                    return self._json(200, {"ok": True, "data": {"username": user["username"]}})
+                if path == "/auth/logout":
+                    # 方便直接點連結；真正的登出仍以 POST 為主
+                    return self._json(405, {"ok": False, "error": "請用 POST"})
+                if path.startswith("/userfonts/"):
+                    user = self._user()
+                    if not user:
+                        return self._json(401, {"ok": False, "error": "未登入"})
+                    try:
+                        core = outer.pool.get(user)
+                        f = core.fonts.path(path[len("/userfonts/"):])
+                    except Exception:
+                        LOG.exception("讀取用戶字體失敗")
+                        return self._send(404, b"not found", "text/plain")
+                    if not f:
+                        return self._send(404, b"not found", "text/plain")
+                    ctype = {".ttf": "font/ttf", ".otf": "font/otf", ".woff": "font/woff", ".woff2": "font/woff2"}[f.suffix]
+                    return self._send(200, f.read_bytes(), ctype, "max-age=31536000")
+                rel = "index.html" if path in ("/", "") else path.lstrip("/")
+                target = (outer.web / rel).resolve()
+                if (outer.web not in target.parents and target != outer.web) or not target.is_file():
+                    return self._send(404, b"not found", "text/plain")
+                ctype = MIME.get(target.suffix.lower()) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+                if ctype.startswith("text/") or ctype == "application/json":
+                    ctype += "; charset=utf-8"
+                cache = "max-age=31536000" if target.suffix == ".woff2" else "no-store"
+                self._send(200, target.read_bytes(), ctype, cache, self._security_headers(ctype))
+
+            # ---------------------------------------------------- POST
+            def do_POST(self):
+                path = self.path.split("?", 1)[0]
+                if not self._origin_ok():
+                    return self._json(403, {"ok": False, "error": "不允許的來源"})
+                if not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
+                    return self._json(415, {"ok": False, "error": "請用 JSON 送出"})
+                try:
+                    if path == "/auth/register":
+                        return self._auth_register()
+                    if path == "/auth/login":
+                        return self._auth_login()
+                    if path == "/auth/logout":
+                        return self._auth_logout()
+                    if not path.startswith("/api/"):
+                        return self._json(404, {"ok": False, "error": "找不到"})
+                    return self._api(path[5:])
+                except AuthError as e:
+                    return self._json(e.status, {"ok": False, "error": e.message})
+                except Exception:
+                    LOG.error("未處理的請求錯誤 %s\n%s", path, traceback.format_exc())
+                    return self._json(500, {"ok": False, "error": "伺服器發生錯誤，請稍後再試"})
+
+            def _auth_register(self):
+                p = self._body(64 * 1024)
+                ip = self.client_address[0]
+                with outer._reg_lock:
+                    now = time.time()
+                    hits = [t for t in outer._reg.get(ip, []) if now - t < 3600]
+                    outer._reg[ip] = hits
+                    if len(hits) >= 10:
+                        raise AuthError("註冊過於頻繁，請稍後再試", 429)
+                res = outer.accounts.register(p.get("username") or "", p.get("password") or "", ip)
+                with outer._reg_lock:
+                    outer._reg.setdefault(ip, []).append(now)
+                return self._json(200, {"ok": True, "data": {"username": res["user"]["username"]}},
+                                  self._set_cookie(res["token"]))
+
+            def _auth_login(self):
+                p = self._body(64 * 1024)
+                res = outer.accounts.login(p.get("username") or "", p.get("password") or "",
+                                           self.client_address[0])
+                return self._json(200, {"ok": True, "data": {"username": res["user"]["username"]}},
+                                  self._set_cookie(res["token"]))
+
+            def _auth_logout(self):
+                outer.accounts.logout(self._cookie_token())
+                return self._json(200, {"ok": True, "data": {}}, self._clear_cookie())
+
+            def _api(self, name: str):
+                user = self._user()
+                if not user:
+                    return self._json(401, {"ok": False, "error": "請先登入"})
+                limit = FONT_BODY if name == "font_import" else MAX_BODY
+                p = self._body(limit)
+                core = outer.pool.get(user)
+                try:
+                    outer._check_quota(core, name)
+                    data = core.call(name, p)
+                    if name == "bootstrap" and isinstance(data, dict):
+                        data["web"] = True
+                        data["username"] = user["username"]
+                except ApiError as e:
+                    return self._json(200, {"ok": False, "error": str(e)})
+                except RemoteError:
+                    LOG.warning("用戶 %s 的資料庫暫時無法連線", user["id"])
+                    return self._json(503, {"ok": False, "error": "資料庫暫時無法連線，請稍後再試"})
+                except Exception:
+                    LOG.error("API %s 失敗（用戶 %s）\n%s", name, user["id"], traceback.format_exc())
+                    return self._json(500, {"ok": False, "error": "伺服器發生錯誤，請稍後再試"})
+                return self._json(200, {"ok": True, "data": data})
+
+        self.httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+        self.httpd.daemon_threads = True
+        self.port = self.httpd.server_address[1]
+
+    # ------------------------------------------------------------ 配額
+    @staticmethod
+    def _check_quota(core: Core, name: str) -> None:
+        if name == "font_import":
+            if len(core.fonts.list()) >= MAX_FONTS:
+                raise ApiError(f"每個帳號最多 {MAX_FONTS} 個字體")
+        if name in ("font_import", "backup", "export", "import_commit", "progress_export"):
+            try:
+                used = sum(f.stat().st_size for f in core.dir.rglob("*") if f.is_file())
+            except OSError:
+                used = 0
+            if used > MAX_USER_BYTES:
+                raise ApiError("這個帳號的儲存空間已滿")
+
+    # ------------------------------------------------------------ 生命週期
+    def start(self) -> None:
+        threading.Thread(target=self.httpd.serve_forever, name="shici-web", daemon=True).start()
+
+    def stop(self) -> None:
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.pool.close()

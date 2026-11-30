@@ -266,6 +266,7 @@ async function boot() {
   try {
     app.info = await api("bootstrap");
     window.__shiciDesktop = !!app.info.desktop;
+    app.webUser = app.info.web ? (app.info.username || "") : "";
     if (app.info.android) document.documentElement.dataset.shell = "android";
     applySettings(app.info.settings);
   } catch (e) { fail(e); }

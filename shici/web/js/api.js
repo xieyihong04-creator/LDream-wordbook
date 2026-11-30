@@ -14,6 +14,10 @@ export async function api(name, params) {
     body: JSON.stringify(params || {}),
   });
   const json = await res.json().catch(() => ({ ok: false, error: "连接不上程序后台" }));
+  if (res.status === 401 && !location.pathname.endsWith("/login.html")) {
+    location.href = "/login.html";
+    throw new Error("请先登入");
+  }
   if (!json.ok) throw new Error(json.error || "出错了");
   return json.data;
 }
