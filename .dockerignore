@@ -1,0 +1,14 @@
+.git
+.gitignore
+.github
+.venv
+tests
+docs
+android
+tools
+*.exe
+*.spec
+demo-data
+__pycache__
+*.pyc
+.pytest_cache
