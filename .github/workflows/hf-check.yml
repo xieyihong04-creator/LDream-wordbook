@@ -7,25 +7,17 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Inspect Hugging Face account and write access
+      - name: Show HF create-space error body
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python -m pip install -q huggingface_hub
-          python - <<'PY'
-          import os, json
-          from huggingface_hub import HfApi
-          api = HfApi(token=os.environ["HF_TOKEN"])
-          me = api.whoami()
-          print("whoami:", json.dumps(me, ensure_ascii=False)[:1500])
-          for name, kwargs in [("ldream-wordbook", dict(repo_type="space", space_sdk="docker")),
-                               ("ldream-probe-gradio", dict(repo_type="space", space_sdk="gradio")),
-                               ("ldream-probe-static", dict(repo_type="space", space_sdk="static"))]:
-              try:
-                  print(name, "->", api.create_repo(repo_id=f'{me["name"]}/{name}', private=False, exist_ok=True, **kwargs))
-              except Exception as e:
-                  body = getattr(getattr(e, "response", None), "text", "")
-                  print(name, "ERROR", type(e).__name__, str(e)[:300], "BODY:", body[:500])
-          for s in api.list_spaces(author=me["name"]):
-              print("existing space:", s.id)
-          PY
+          echo "--- docker space"
+          curl -sS -X POST https://huggingface.co/api/repos/create \
+            -H "Authorization: Bearer $HF_TOKEN" -H 'Content-Type: application/json' \
+            -d '{"name":"ldream-wordbook","type":"space","sdk":"docker","private":false}' \
+            -w '\nHTTP:%{http_code}\n'
+          echo "--- gradio space"
+          curl -sS -X POST https://huggingface.co/api/repos/create \
+            -H "Authorization: Bearer $HF_TOKEN" -H 'Content-Type: application/json' \
+            -d '{"name":"ldream-probe-gradio2","type":"space","sdk":"gradio","private":false}' \
+            -w '\nHTTP:%{http_code}\n'
