@@ -79,7 +79,9 @@
 
 ## 線上驗收（https://ldream-wordbook.onrender.com）
 
-- 部署：commit `ec1e0ab`，Render 狀態 `live`，`/healthz` 200。
+- 部署：commit `7f44493`（程式 `ec1e0ab`＋文件），Render 狀態 `live`，`/healthz` 200。
+- 重新部署後再驗證：`demo_hant_2026` 仍為繁中（`ui_locale=auto`）、1 個詞與 1 次複習完整保留；
+  `demo_alice_2026` 存在帳號庫的 `zh-Hant` 設定同樣保留（即使請求標頭是 zh-CN）。
 - 匿名：`Accept-Language: zh-TW` → `data-locale="zh-Hant"`；`zh-CN` → `zh-Hans`。
 - 既有帳號 `demo_alice_2026`／`demo_bob_2026`：登入成功，預設仍為簡中（遷移值 `zh-Hans`）。
 - 切繁後：`bootstrap.app=小夢的詞書`、`locale=zh-Hant`；`lookup(en) 放棄/拋棄…`；
