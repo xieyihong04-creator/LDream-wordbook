@@ -1,0 +1,42 @@
+name: backup
+
+on:
+  schedule:
+    - cron: "0 18 * * *"   # 每天 02:00（台北時間）
+  workflow_dispatch:
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TURSO_ORG: ${{ secrets.TURSO_ORG }}
+      TURSO_API_TOKEN: ${{ secrets.TURSO_API_TOKEN }}
+      TURSO_DB_TOKEN: ${{ secrets.TURSO_DB_TOKEN }}
+      TURSO_GROUP: ${{ secrets.TURSO_GROUP }}
+      BACKUP_REPO: ${{ secrets.BACKUP_REPO }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 導出所有用戶資料到私有備份 repo
+        run: |
+          test -n "$BACKUP_REPO" && test -n "$GH_PAT"
+          git clone --depth 1 "https://x-access-token:${GH_PAT}@github.com/${BACKUP_REPO}.git" /tmp/backup
+          python deploy/backup_turso.py --out /tmp/backup/backups
+          cd /tmp/backup
+          git config user.name "wordbook-backup-bot"
+          git config user.email "wordbook-backup@users.noreply.github.com"
+          git add backups
+          if git diff --cached --quiet; then
+            echo "今天沒有變更"
+          else
+            git commit -m "backup $(date -u +%F)"
+            git push
+          fi

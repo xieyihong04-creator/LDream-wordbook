@@ -1,0 +1,35 @@
+name: restore-drill
+
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "備份日期 YYYY-MM-DD（留空 = 最新）"
+        required: false
+        default: ""
+      db:
+        description: "資料庫名稱（留空或 all = 全部）"
+        required: false
+        default: "all"
+
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BACKUP_REPO: ${{ secrets.BACKUP_REPO }}
+      GH_PAT: ${{ secrets.GH_PAT }}
+      DATE: ${{ inputs.date }}
+      DB: ${{ inputs.db }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-test.txt
+      - name: 還原並驗證
+        run: |
+          git clone --depth 1 "https://x-access-token:${GH_PAT}@github.com/${BACKUP_REPO}.git" /tmp/backup
+          if [ -z "$DATE" ]; then DATE=$(ls -1 /tmp/backup/backups | sort | tail -1); fi
+          echo "restore date: $DATE"
+          python deploy/restore_drill.py --dir "/tmp/backup/backups/$DATE" --db "${DB:-all}"
