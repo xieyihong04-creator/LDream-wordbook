@@ -1,0 +1,28 @@
+name: hf-check
+
+on:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Hugging Face token and create Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python -m pip install -q huggingface_hub
+          python - <<'PY'
+          import os, re
+          from huggingface_hub import HfApi
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          me = api.whoami()
+          print("whoami:", me.get("name"), me.get("type"))
+          space_id = f'{me["name"]}/ldream-wordbook'
+          url = api.create_repo(repo_id=space_id, repo_type="space", space_sdk="docker", private=False, exist_ok=True)
+          print("space:", url)
+          info = api.space_info(space_id)
+          print("stage:", info.runtime.stage if info.runtime else None)
+          sub = re.sub(r"[^a-z0-9]+", "-", space_id.lower())
+          print("public_url:", f"https://{sub}.hf.space")
+          PY
