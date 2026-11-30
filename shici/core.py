@@ -133,13 +133,15 @@ class ApiError(Exception):
 
 
 class Core:
-    def __init__(self, data_dir: Path | str | None = None, dictionary: Dictionary | None = None, clock=time.time):
+    def __init__(self, data_dir: Path | str | None = None, dictionary: Dictionary | None = None, clock=time.time,
+                 db_url: str | None = None, db_token: str | None = None):
         self.dir = Path(data_dir) if data_dir else user_data_dir()
         self.dir.mkdir(parents=True, exist_ok=True)
         self.clock = clock
         self.lock = threading.RLock()
         self.dict = dictionary or Dictionary()
-        self.db = sqlite3.connect(self.dir / "user.db", check_same_thread=False)
+        from .turso import connect as _connect_db
+        self.db = _connect_db(self.dir / "user.db", db_url, db_token)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
         if "seq" not in {r[1] for r in self.db.execute("PRAGMA table_info(items)")}:
