@@ -1,6 +1,10 @@
 // 字体设置：把“标题和单词 / 正文”两个选择变成 CSS 变量，导入的字体用 @font-face 加载。
-export const SERIF_FALLBACK = '"Shici Serif", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif';
-export const SANS_FALLBACK = '"Shici Sans", "Inter", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans", "Yu Gothic UI", "Noto Sans CJK SC", sans-serif';
+import { isHant } from "./i18n.js";
+// 繁體介面：在原本的字體後面接上只含繁體字形的兜底字體，簡中用戶完全不受影響
+const SERIF_HANT = isHant ? ['"Shici Serif Hant"', '"Shici Serif Hant X"'] : [];
+const SANS_HANT = isHant ? ['"Shici Sans Hant"', '"Shici Sans Hant X"'] : [];
+export const SERIF_FALLBACK = ['"Shici Serif"', ...SERIF_HANT, '"Noto Serif SC"', '"Source Han Serif SC"', '"Songti SC"', '"SimSun"', "serif"].join(", ");
+export const SANS_FALLBACK = ['"Shici Sans"', '"Inter"', ...SANS_HANT, '"Microsoft YaHei UI"', '"Microsoft YaHei"', '"PingFang SC"', '"Hiragino Sans"', '"Yu Gothic UI"', '"Noto Sans CJK SC"', "sans-serif"].join(", ");
 const quote = (name) => `"${String(name).replace(/["\\\n]/g, "")}"`;
 
 // 把设置里的值变成 font-family 列表；"" 表示跟随配色（返回 null）

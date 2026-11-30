@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 from .accounts import AccountStore, AuthError
 from .core import ApiError, Core
 from .dictionary import Dictionary
+from .i18n import HANS, HANT, LocalizedDictionary, is_hant, normalize_locale, resolve_locale, to_hans, to_hant
 from .paths import resource_dir
 from .server import MIME
 from .turso import RemoteError
@@ -47,10 +48,18 @@ class CorePool:
 
     def get(self, user: dict) -> Core:
         uid = user["id"]
+        locale = user.get("locale") or HANS
         with self._lock:
             core = self._items.pop(uid, None)
             if core is None:
-                core = Core(self.root / uid, dictionary=self.dict, db_url=user["db_url"], db_token=self.token)
+                core = Core(self.root / uid, dictionary=LocalizedDictionary(self.dict, locale),
+                            db_url=user["db_url"], db_token=self.token)
+            else:
+                # 同一個用戶切換介面語言後，直接換掉只讀視圖，不用重建 Core
+                try:
+                    core.dict.locale = locale
+                except Exception:
+                    LOG.exception("更新用戶介面語言失敗")
             self._items[uid] = core
             while len(self._items) > self.size:
                 _, old = self._items.popitem(last=False)
@@ -119,6 +128,8 @@ class WebServer:
                     pass
 
             def _json(self, code: int, obj, extra: dict | None = None):
+                if isinstance(obj, dict) and obj.get("error") and is_hant(self._error_locale()):
+                    obj = dict(obj, error=to_hant(str(obj["error"])))
                 self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"),
                            "application/json; charset=utf-8", extra=extra)
 
@@ -136,6 +147,20 @@ class WebServer:
 
             def _user(self) -> dict | None:
                 return outer.accounts.user_for_token(self._cookie_token())
+
+            def _accept(self) -> str | None:
+                return self.headers.get("Accept-Language")
+
+            def _locale(self, user: dict | None = None) -> str:
+                if user is None:
+                    user = self._user()
+                return resolve_locale((user or {}).get("locale"), self._accept())
+
+            def _error_locale(self) -> str:
+                # 錯誤訊息也要用對應語言；只有真的要回錯誤時才查一次
+                if getattr(self, "_loc", None) is None:
+                    self._loc = self._locale()
+                return self._loc
 
             def _set_cookie(self, token: str) -> dict:
                 bits = [f"{COOKIE}={token}", "Path=/", "HttpOnly", "SameSite=Lax", "Max-Age=2592000"]
@@ -188,6 +213,7 @@ class WebServer:
                 self.do_GET()
 
             def do_GET(self):
+                self._loc = None
                 path = self.path.split("?", 1)[0]
                 if path == "/healthz":
                     return self._json(200, {"ok": True})
@@ -217,6 +243,13 @@ class WebServer:
                 target = (outer.web / rel).resolve()
                 if (outer.web not in target.parents and target != outer.web) or not target.is_file():
                     return self._send(404, b"not found", "text/plain")
+                if target.name == "index.html" and target.parent == outer.web:
+                    # 介面語言在伺服器注入：<html lang> 與 data-locale 決定前端要不要轉繁中
+                    loc = self._locale()
+                    html = target.read_text(encoding="utf-8").replace(
+                        '<html lang="zh-CN"', f'<html lang="{"zh-Hant" if loc == HANT else "zh-CN"}" data-locale="{loc}"', 1)
+                    return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", "no-store",
+                                      self._security_headers("text/html"))
                 ctype = MIME.get(target.suffix.lower()) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
                 if ctype.startswith("text/") or ctype == "application/json":
                     ctype += "; charset=utf-8"
@@ -225,6 +258,7 @@ class WebServer:
 
             # ---------------------------------------------------- POST
             def do_POST(self):
+                self._loc = None
                 path = self.path.split("?", 1)[0]
                 if not self._origin_ok():
                     return self._json(403, {"ok": False, "error": "不允許的來源"})
@@ -276,15 +310,37 @@ class WebServer:
                 user = self._user()
                 if not user:
                     return self._json(401, {"ok": False, "error": "請先登入"})
+                loc = self._loc = resolve_locale(user.get("locale"), self._accept())
+                stored_locale = normalize_locale(user.get("locale"))
                 limit = FONT_BODY if name == "font_import" else MAX_BODY
                 p = self._body(limit)
+                if name == "settings_set" and "ui_locale" in p:
+                    asked = str(p.get("ui_locale") or "")
+                    if asked not in ("auto", "zh-Hans", "zh-Hant"):
+                        return self._json(400, {"ok": False, "error": "界面語言取值不對"})
+                    stored_locale = normalize_locale(asked)
+                    outer.accounts.set_locale(user["id"], stored_locale)
+                    user = dict(user, locale=stored_locale)
+                    loc = self._loc = resolve_locale(stored_locale, self._accept())
+                if is_hant(loc) and name in ("items", "item_ids") and p.get("q"):
+                    # 繁體查詢詞再用簡體形式比對一次；日文原詞仍原樣保留，不會被轉壞
+                    alt = to_hans(str(p["q"]))
+                    if alt != p["q"]:
+                        p["q_alt"] = alt
                 core = outer.pool.get(user)
                 try:
                     outer._check_quota(core, name)
                     data = core.call(name, p)
+                    if isinstance(data, dict) and name in ("bootstrap", "settings_set"):
+                        settings = data.get("settings")
+                        if isinstance(settings, dict):
+                            data["settings"] = dict(settings, ui_locale=stored_locale or "auto")
+                        data["locale"] = loc
                     if name == "bootstrap" and isinstance(data, dict):
                         data["web"] = True
                         data["username"] = user["username"]
+                        if is_hant(loc):
+                            data["app"] = to_hant(str(data.get("app") or ""))
                 except ApiError as e:
                     return self._json(200, {"ok": False, "error": str(e)})
                 except RemoteError:

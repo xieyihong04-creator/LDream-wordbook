@@ -474,8 +474,13 @@ class Core:
         where, args = ["1=1"], []
         q = (p.get("q") or "").strip()
         if q:
-            where.append("i.term LIKE ?")
-            args.append(f"%{q}%")
+            alt = (p.get("q_alt") or "").strip()
+            if alt and alt != q:  # 繁體查詢詞同時用簡體形式匹配（不影響日文原詞）
+                where.append("(i.term LIKE ? OR i.term LIKE ?)")
+                args += [f"%{q}%", f"%{alt}%"]
+            else:
+                where.append("i.term LIKE ?")
+                args.append(f"%{q}%")
         conds = {
             "new": "c.item_id IS NULL AND i.suspended=0",
             "learning": f"c.state IN ({LEARNING},{RELEARNING}) AND i.suspended=0",

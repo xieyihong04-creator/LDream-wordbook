@@ -1,3 +1,4 @@
+import { hant } from "../i18n.js";
 // 复习：看词回忆 → 显示答案 → 忘记 / 模糊 / 认识。也负责拼写模式和自由拼写练习。
 import { api, speak } from "../api.js";
 import { h, $, fill, icons, letters, fitTerm, defBlock, exampleEl, wordExtras, toast, fail, ms, wait, EASE, reduced, countUp } from "../ui.js";
@@ -5,9 +6,9 @@ import { app, refreshNav } from "../app.js";
 import * as sfx from "../sfx.js";
 
 const RATES = [
-  { r: 1, cls: "again", name: "忘记" },
-  { r: 2, cls: "hard", name: "模糊" },
-  { r: 3, cls: "good", name: "认识" },
+  { r: 1, cls: "again", name: hant("忘记") },
+  { r: 2, cls: "hard", name: hant("模糊") },
+  { r: 3, cls: "good", name: hant("认识") },
 ];
 const norm = (s) => (s || "").trim().toLowerCase().replace(/\s+/g, " ");
 
@@ -18,17 +19,17 @@ export async function mount(root, query) {
 
   const bar = h("i");
   const nums = { new: h("b", { class: "num", text: "0" }), learning: h("b", { class: "num", text: "0" }), review: h("b", { class: "num", text: "0" }) };
-  const undoBtn = h("button", { class: "icon-btn", title: "撤销上一个 (Z)", "aria-label": "撤销", html: icons.undo, onclick: () => undo() });
+  const undoBtn = h("button", { class: "icon-btn", title: hant("撤销上一个 (Z)"), "aria-label": hant("撤销"), html: icons.undo, onclick: () => undo() });
   const host = h("div", { class: "rv-host" });
-  const modeName = { recall: "REVIEW<span class=\"sep\">·</span>复习", spell: "SPELL<span class=\"sep\">·</span>拼写", practice: "PRACTICE<span class=\"sep\">·</span>自由拼写" }[mode];
+  const modeName = { recall: hant("REVIEW<span class=\"sep\">·</span>复习"), spell: hant("SPELL<span class=\"sep\">·</span>拼写"), practice: hant("PRACTICE<span class=\"sep\">·</span>自由拼写") }[mode];
   root.append(h("div", { class: "review" },
     h("div", { class: "rv-top rise" },
       h("div", { class: "rv-bar" }, bar),
       h("span", { class: "label", html: `<b>01</b> / ${modeName}` }),
       h("div", { class: "rv-counts" },
-        mode === "practice" ? null : [["新词", "new"], ["学习中", "learning"], ["待复习", "review"]].map(([t, k]) => h("span", {}, h("span", { class: "label", text: t }), nums[k])),
+        mode === "practice" ? null : [[hant("新词"), "new"], [hant("学习中"), "learning"], [hant("待复习"), "review"]].map(([t, k]) => h("span", {}, h("span", { class: "label", text: t }), nums[k])),
         mode === "practice" ? null : undoBtn,
-        h("a", { class: "icon-btn", href: "#/home", title: "退出 (Esc)", "aria-label": "退出", html: icons.close })),
+        h("a", { class: "icon-btn", href: "#/home", title: hant("退出 (Esc)"), "aria-label": hant("退出"), html: icons.close })),
     ),
     host));
 
@@ -93,9 +94,9 @@ export async function mount(root, query) {
 
   function tagText(card) {
     const src = card.sources?.[0] ? ` · ${card.sources[0]}` : "";
-    if (card.is_new) return "NEW · 新词" + src;
-    if (card.state !== 2) return "LEARNING · 学习中" + src;
-    return `REVIEW · 第 ${card.reps + 1} 次` + src;
+    if (card.is_new) return hant("NEW · 新词") + src;
+    if (card.state !== 2) return hant("LEARNING · 学习中") + src;
+    return hant`REVIEW · 第 ${card.reps + 1} 次` + src;
   }
   const isLong = (card) => card.term.length > (card.lang === "ja" ? 6 : 13);
   const readingText = (card) => (card.reading ? (card.lang === "ja" ? card.reading : `/${card.reading}/`) : "");
@@ -105,40 +106,40 @@ export async function mount(root, query) {
       h("span", { class: "label rv-tag", text: tagText(card) }),
       h("h1", { class: "term" + (isLong(card) ? " long" : ""), lang: card.lang }, letters(card.term)),
       h("div", { class: "reading" }, readingText(card),
-        h("button", { class: "icon-btn", title: "朗读 (R)", "aria-label": "朗读", html: icons.speaker, onclick: (e) => { e.stopPropagation(); speakCard(); } })));
+        h("button", { class: "icon-btn", title: hant("朗读 (R)"), "aria-label": hant("朗读"), html: icons.speaker, onclick: (e) => { e.stopPropagation(); speakCard(); } })));
     const examples = app.settings.show_examples ? card.examples.slice(0, 2) : [];
     const extras = wordExtras(card, true);  // 词根、近反义词（设置里打开才有）
-    const note = h("textarea", { class: "note-box", placeholder: "写一句帮自己记住它的话…", rows: 2 });
+    const note = h("textarea", { class: "note-box", placeholder: hant("写一句帮自己记住它的话…"), rows: 2 });
     note.value = card.note || "";
-    note.addEventListener("change", () => api("item_update", { id: card.id, note: note.value }).then(() => { card.note = note.value; toast("助记已保存"); }).catch(fail));
+    note.addEventListener("change", () => api("item_update", { id: card.id, note: note.value }).then(() => { card.note = note.value; toast(hant("助记已保存")); }).catch(fail));
     const iv = card.intervals;
     const stage = h("div", { class: "rv-stage" },
       h("div", { class: "rv-main", "data-sfx": "none", onclick: () => reveal() },
         word,
         h("div", { class: "rv-hint" },
-          h("span", { class: "label", text: "在心里回忆发音和释义" }),
-          h("button", { class: "btn ghost" }, "显示答案", h("kbd", { text: "SPACE" }))),
+          h("span", { class: "label", text: hant("在心里回忆发音和释义") }),
+          h("button", { class: "btn ghost" }, hant("显示答案"), h("kbd", { text: "SPACE" }))),
         h("div", { class: "rv-answer" }, h("div", { class: "rule red" }), defBlock(card.definition, 6, { class: "scroll" }),
-          card.auto_def ? h("p", { class: "auto-def", text: "这条中文释义是程序自动匹配的，仅供参考；可在设置里切换成英日释义。" }) : null)),
+          card.auto_def ? h("p", { class: "auto-def", text: hant("这条中文释义是程序自动匹配的，仅供参考；可在设置里切换成英日释义。") }) : null)),
       h("div", { class: "rv-side" },
         h("div", { class: "slab" }, h("div", { class: "inner" },
-          h("div", {}, h("span", { class: "label", text: "EXAMPLES · 例句" }),
-            examples.length ? examples.map((ex) => exampleEl(ex, card.term, card.lang)) : h("div", { class: "ex none", text: "这个词暂时没有例句，可以在词库里自己加。" })),
-          extras ? h("div", {}, h("span", { class: "label", text: "WORD FAMILY · 词根与近反义" }), extras) : null,
-          h("div", {}, h("span", { class: "label", text: "MEMO · 助记" }), note),
+          h("div", {}, h("span", { class: "label", text: hant("EXAMPLES · 例句") }),
+            examples.length ? examples.map((ex) => exampleEl(ex, card.term, card.lang)) : h("div", { class: "ex none", text: hant("这个词暂时没有例句，可以在词库里自己加。") })),
+          extras ? h("div", {}, h("span", { class: "label", text: hant("WORD FAMILY · 词根与近反义") }), extras) : null,
+          h("div", {}, h("span", { class: "label", text: hant("MEMO · 助记") }), note),
           h("div", { class: "rv-meta" },
-            h("div", {}, h("span", { class: "label", text: "已复习" }), h("span", { class: "num", text: `${card.reps} 次` })),
-            h("div", {}, h("span", { class: "label", text: "遗忘" }), h("span", { class: "num", text: `${card.lapses} 次` })),
-            h("div", {}, h("span", { class: "label", text: "认识后下次" }), h("span", { class: "num", text: iv["3"] }))))),
+            h("div", {}, h("span", { class: "label", text: hant("已复习") }), h("span", { class: "num", text: hant`${card.reps} 次` })),
+            h("div", {}, h("span", { class: "label", text: hant("遗忘") }), h("span", { class: "num", text: hant`${card.lapses} 次` })),
+            h("div", {}, h("span", { class: "label", text: hant("认识后下次") }), h("span", { class: "num", text: iv["3"] }))))),
         h("div", { class: "slash" })),
       h("div", { class: "rv-actions", "data-sfx": "none" }, RATES.map((x, i) => {
         const btn = h("button", { class: `rate ${x.cls}`, "data-r": x.r, style: { "--i": i }, onclick: () => { if (btn._skip) { btn._skip = false; return; } rate(x.r); } },
           h("span", { class: "top" }, h("span", { class: "name", text: x.name }), h("kbd", { text: x.r })),
-          h("span", { class: "iv", text: iv[String(x.r)] + "后" }));
+          h("span", { class: "iv", text: iv[String(x.r)] + hant("后") }));
         if (x.r === 3) holdEasy(btn, iv);
         return btn;
       })),
-      h("button", { class: "rv-easy", "data-sfx": "none", onclick: () => rate(4) }, "太简单了", h("kbd", { text: "4" }), `直接安排到 ${iv["4"]}后`));
+      h("button", { class: "rv-easy", "data-sfx": "none", onclick: () => rate(4) }, hant("太简单了"), h("kbd", { text: "4" }), hant`直接安排到 ${iv["4"]}后`));
     stage._word = word;
     stage._note = note;
     return stage;
@@ -172,12 +173,12 @@ export async function mount(root, query) {
     const reset = () => {
       clearTimeout(t); t = 0;
       if (!held || done) return;
-      held = false; btn.classList.remove("hold"); name.textContent = "认识"; ivEl.textContent = iv["3"] + "后";
+      held = false; btn.classList.remove("hold"); name.textContent = hant("认识"); ivEl.textContent = iv["3"] + hant("后");
     };
     btn.addEventListener("pointerdown", () => {
       clearTimeout(t);
       t = setTimeout(() => {
-        held = true; btn.classList.add("hold"); name.textContent = "熟识"; ivEl.textContent = iv["4"] + "后";
+        held = true; btn.classList.add("hold"); name.textContent = hant("熟识"); ivEl.textContent = iv["4"] + hant("后");
         if (app.settings.haptic) try { window.ShiciAndroid?.vibrate("easy"); } catch { /* 旧版外壳 */ }
       }, 420);
     });
@@ -223,30 +224,30 @@ export async function mount(root, query) {
     S.busy = true;
     try {
       const r = await api("undo");
-      if (!r.undone) { S.busy = false; return toast("没有可以撤销的"); }
+      if (!r.undone) { S.busy = false; return toast(hant("没有可以撤销的")); }
       S.session.n = Math.max(0, S.session.n - 1);
       S.counts = r.counts; S.canUndo = r.can_undo; S.done = false;
       updateTop();
       await show(r.card, true);
-      toast("已撤销上一个");
+      toast(hant("已撤销上一个"));
     } catch (e) { fail(e); S.busy = false; }
   }
 
   // ---------------------------------------------------------------- 拼写
   function buildSpell(card) {
-    const input = h("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "· · · · ·", lang: card.lang, "aria-label": "输入单词" });
+    const input = h("input", { type: "text", autocomplete: "off", autocapitalize: "off", spellcheck: "false", placeholder: "· · · · ·", lang: card.lang, "aria-label": hant("输入单词") });
     const verdict = h("div", { class: "verdict" });
     const prompt = (card.definition || "").split("\n").slice(0, 3).join("　");
     const box = h("div", { class: "spell" },
-      h("span", { class: "label rv-tag", text: mode === "practice" ? "PRACTICE · 练习" + (card.sources?.[0] ? ` · ${card.sources[0]}` : "") : tagText(card).replace(/^[A-Z]+/, "SPELL") }),
-      h("p", { class: "prompt rise", text: prompt || "（这个词还没有释义）" }),
+      h("span", { class: "label rv-tag", text: mode === "practice" ? hant("PRACTICE · 练习") + (card.sources?.[0] ? ` · ${card.sources[0]}` : "") : tagText(card).replace(/^[A-Z]+/, "SPELL") }),
+      h("p", { class: "prompt rise", text: prompt || hant("（这个词还没有释义）") }),
       h("div", { class: "slots rise", style: { "--i": 1 } }, input),
       verdict,
       h("div", { class: "tools rise", style: { "--i": 2 } },
-        h("button", { class: "btn ghost sm", onclick: () => { speakCard(); input.focus(); } }, "听发音"),
-        h("button", { class: "btn ghost sm", onclick: () => hint() }, "提示", h("kbd", { text: "TAB" })),
-        h("button", { class: "btn ghost sm", onclick: () => check(true) }, "不会"),
-        h("button", { class: "btn sm", onclick: () => enter() }, "确认", h("kbd", { text: "ENTER" }))));
+        h("button", { class: "btn ghost sm", onclick: () => { speakCard(); input.focus(); } }, hant("听发音")),
+        h("button", { class: "btn ghost sm", onclick: () => hint() }, hant("提示"), h("kbd", { text: "TAB" })),
+        h("button", { class: "btn ghost sm", onclick: () => check(true) }, hant("不会")),
+        h("button", { class: "btn sm", onclick: () => enter() }, hant("确认"), h("kbd", { text: "ENTER" }))));
     S.spell = { input, verdict, box, hinted: false, checked: false, wrong: false };
     return h("div", { class: "rv-stage" }, h("div", { class: "rv-main" }, box));
   }
@@ -256,7 +257,7 @@ export async function mount(root, query) {
     if (!sp || sp.checked) return;
     sp.hinted = true;
     const answer = card.lang === "ja" && card.reading ? card.reading : card.term;
-    fill(sp.verdict, h("span", { class: "label rise", text: `提示：${answer[0]}${" ·".repeat(Math.max(0, answer.length - 1))}　共 ${answer.length} 个字` }));
+    fill(sp.verdict, h("span", { class: "label rise", text: hant`提示：${answer[0]}${" ·".repeat(Math.max(0, answer.length - 1))}　共 ${answer.length} 个字` }));
     sp.input.focus();
   }
 
@@ -275,13 +276,13 @@ export async function mount(root, query) {
     sp.box.classList.add(ok ? "ok" : "bad");
     sfx.play(ok ? "ok" : "error");
     fill(sp.verdict, 
-      h("span", { class: "label rise", text: ok ? (sp.hinted ? "对了 · 用了提示" : "对了") : (giveUp ? "正确拼写" : "不对 · 正确拼写") }),
+      h("span", { class: "label rise", text: ok ? (sp.hinted ? hant("对了 · 用了提示") : hant("对了")) : (giveUp ? hant("正确拼写") : hant("不对 · 正确拼写")) }),
       h("span", { class: "rise", style: { "--i": 1 } }, truth, readingText(card) ? h("span", { class: "reading", style: { "margin-left": "14px" }, text: readingText(card) }) : null),
-      ok ? null : h("span", { class: "label rise", style: { "--i": 2 }, text: "按 ENTER 继续" }));
+      ok ? null : h("span", { class: "label rise", style: { "--i": 2 }, text: hant("按 ENTER 继续") }));
     speakCard();
     sp.box.querySelectorAll(".tools .ghost").forEach((b) => (b.style.display = "none"));
     if (ok) { sp.box.querySelector(".tools").style.visibility = "hidden"; setTimeout(() => rate(sp.hinted ? 2 : 3), ms(950)); }
-    else { sp.wrong = true; sp.box.querySelector(".tools .btn:last-child").firstChild.textContent = "继续"; }
+    else { sp.wrong = true; sp.box.querySelector(".tools .btn:last-child").firstChild.textContent = hant("继续"); }
   }
   const enter = () => { const sp = S.spell; if (!sp) return; if (!sp.checked) check(); else if (sp.wrong) rate(1); };
 
@@ -292,26 +293,26 @@ export async function mount(root, query) {
     const br = () => h("br");
     let title, sub;
     if (mode === "practice") {
-      title = n ? ["练习", br(), "结束了。"] : ["还没有", br(), "学过的词。"];
-      sub = n ? "自由练习不会改动复习安排。" : "先背几个词，再回来练拼写。";
+      title = n ? [hant("练习"), br(), hant("结束了。")] : [hant("还没有"), br(), hant("学过的词。")];
+      sub = n ? hant("自由练习不会改动复习安排。") : hant("先背几个词，再回来练拼写。");
     } else if (n) {
-      title = ["今天的词", br(), "背完了。"];
-      sub = "到期的词明天会自己回来，不用惦记。";
+      title = [hant("今天的词"), br(), hant("背完了。")];
+      sub = hant("到期的词明天会自己回来，不用惦记。");
     } else {
-      title = ["现在没有", br(), "要背的词。"];
-      sub = "可以去词库加一本词书，或者做一组自由拼写练习。";
+      title = [hant("现在没有"), br(), hant("要背的词。")];
+      sub = hant("可以去词库加一本词书，或者做一组自由拼写练习。");
     }
     const stat = (name, val, suffix = "") => { const el = h("span", { class: "num", text: "0" }); countUp(el, val, { fmt: (v) => Math.round(v) + suffix }); return h("div", {}, h("span", { class: "label", text: name }), el); };
     // 文字包一层：手机上让两个按钮正好落在屏幕中间（文字在按钮上方），电脑版布局不变
     const stage = h("div", { class: "rv-stage" }, h("div", { class: "done" }, h("div", { class: "done-text" },
-      h("span", { class: "label rise", html: "<b>01</b> / DONE<span class=\"sep\">·</span>完成" }),
+      h("span", { class: "label rise", html: hant("<b>01</b> / DONE<span class=\"sep\">·</span>完成") }),
       h("h1", { class: "display rise", style: { "--i": 1 } }, title),
       h("p", { class: "home-sub rise", style: { "--i": 2 }, text: sub }),
-      n ? h("div", { class: "done-stats rise", style: { "--i": 3 } }, stat("本次", n, " 次"), stat("用时", mins, " 分"), stat("记住", Math.round((S.session.right / n) * 100), "%")) : h("div", { class: "done-gap", style: { height: "36px" } })),
+      n ? h("div", { class: "done-stats rise", style: { "--i": 3 } }, stat(hant("本次"), n, hant(" 次")), stat(hant("用时"), mins, hant(" 分")), stat(hant("记住"), Math.round((S.session.right / n) * 100), "%")) : h("div", { class: "done-gap", style: { height: "36px" } })),
       h("div", { class: "home-cta rise", style: { "--i": 4 } },
-        h("a", { class: "btn", href: "#/home" }, "回到今日", h("span", { class: "arr", text: "→" })),
-        mode === "practice" ? (n ? h("button", { class: "btn ghost", onclick: () => restartPractice() }, "再练一组") : null)
-                            : h("a", { class: "btn ghost", href: "#/review?mode=practice" }, "自由拼写练习"))));
+        h("a", { class: "btn", href: "#/home" }, hant("回到今日"), h("span", { class: "arr", text: "→" })),
+        mode === "practice" ? (n ? h("button", { class: "btn ghost", onclick: () => restartPractice() }, hant("再练一组")) : null)
+                            : h("a", { class: "btn ghost", href: "#/review?mode=practice" }, hant("自由拼写练习")))));
     host.append(stage);
     S.stage = stage;
     if (n) setTimeout(() => sfx.play("done"), 260);

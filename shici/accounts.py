@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS users(
     pw TEXT NOT NULL,
     created INTEGER NOT NULL,
     db_name TEXT NOT NULL,
-    db_url TEXT NOT NULL
+    db_url TEXT NOT NULL,
+    locale TEXT NOT NULL DEFAULT 'zh-Hans'
 );
 CREATE TABLE IF NOT EXISTS sessions(
     token_hash TEXT PRIMARY KEY,
@@ -58,6 +59,9 @@ class AccountStore:
         self.db = connect_db(self.dir / "auth.db", remote_url, remote_token)
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        # 舊帳號庫升級：既有用戶維持簡中（欄位預設值），新註冊的用戶寫入 ''（跟隨瀏覽器）
+        if "locale" not in {r[1] for r in self.db.execute("PRAGMA table_info(users)")}:
+            self.db.execute("ALTER TABLE users ADD COLUMN locale TEXT NOT NULL DEFAULT 'zh-Hans'")
         self.db.commit()
         self.lock = threading.RLock()
         self.hasher = PasswordHasher()
@@ -88,8 +92,8 @@ class AccountStore:
         with self.lock:
             try:
                 self.db.execute(
-                    "INSERT INTO users(id, username, pw, created, db_name, db_url) VALUES(?,?,?,?,?,?)",
-                    (uid, username, pw, now, db_name, db_url))
+                    "INSERT INTO users(id, username, pw, created, db_name, db_url, locale) VALUES(?,?,?,?,?,?,?)",
+                    (uid, username, pw, now, db_name, db_url, ""))  # '' = 跟隨瀏覽器
                 self.db.commit()
             except sqlite3.IntegrityError:
                 self.db.rollback()
@@ -152,6 +156,12 @@ class AccountStore:
             row = self.db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
         return _public(row) if row else None
 
+    def set_locale(self, uid: str, value: str) -> None:
+        """儲存介面語言：'' 跟隨瀏覽器 / zh-Hans / zh-Hant。"""
+        with self.lock:
+            self.db.execute("UPDATE users SET locale=? WHERE id=?", (value or "", uid))
+            self.db.commit()
+
     # ------------------------------------------------------------ 內部
     def _new_session(self, user, ip: str) -> str:
         token = secrets.token_urlsafe(32)
@@ -182,4 +192,5 @@ class AccountStore:
 
 def _public(row) -> dict:
     return {"id": row["id"], "username": row["username"], "created": row["created"],
-            "db_name": row["db_name"], "db_url": row["db_url"]}
+            "db_name": row["db_name"], "db_url": row["db_url"],
+            "locale": row["locale"] if "locale" in row.keys() else "zh-Hans"}

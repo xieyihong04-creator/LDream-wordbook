@@ -1,3 +1,4 @@
+import { hant } from "./i18n.js";
 // 按键音效：全部用 Web Audio 现场合成，不带音频文件。默认关闭，在设置里打开和选择音色。
 // 每个音色由“一个带音高滑落的主体音 + 几个泛音 + 一小段滤过的噪声瞬态”组成；
 // 不同操作（翻牌、忘记、认识、完成…）只是改变音高、力度和敲击次数。
@@ -6,11 +7,11 @@ let ctx = null, master = null, noiseBuf = null;
 const state = { on: false, set: "wood", vol: 0.6 };
 
 export const SETS = {
-  wood:  { name: "木质", body: { f: 196, to: 150, dur: 0.11, gain: 0.55, type: "sine" }, harm: [{ mul: 2.76, gain: 0.12, dur: 0.05 }], noise: { gain: 0.22, f: 1400, q: 1.2, dur: 0.018, type: "bandpass" } },
-  felt:  { name: "毛毡", body: { f: 98, to: 72, dur: 0.17, gain: 0.72, type: "sine" }, harm: [{ mul: 2.0, gain: 0.08, dur: 0.07 }], noise: { gain: 0.1, f: 320, q: 0.7, dur: 0.04, type: "lowpass" } },
-  stone: { name: "石子", body: { f: 300, to: 268, dur: 0.07, gain: 0.5, type: "triangle" }, harm: [{ mul: 1.52, gain: 0.26, dur: 0.05 }], noise: { gain: 0.42, f: 2600, q: 2, dur: 0.012, type: "bandpass" } },
-  keys:  { name: "键盘", body: { f: 128, to: 104, dur: 0.07, gain: 0.5, type: "sine" }, harm: [], noise: { gain: 0.38, f: 900, q: 0.8, dur: 0.03, type: "lowpass" } },
-  glass: { name: "玻璃", body: { f: 880, to: 880, dur: 0.32, gain: 0.22, type: "sine" }, harm: [{ mul: 1.5, gain: 0.1, dur: 0.26 }, { mul: 2.01, gain: 0.05, dur: 0.18 }], noise: { gain: 0.05, f: 5000, q: 3, dur: 0.008, type: "bandpass" } },
+  wood:  { name: hant("木质"), body: { f: 196, to: 150, dur: 0.11, gain: 0.55, type: "sine" }, harm: [{ mul: 2.76, gain: 0.12, dur: 0.05 }], noise: { gain: 0.22, f: 1400, q: 1.2, dur: 0.018, type: "bandpass" } },
+  felt:  { name: hant("毛毡"), body: { f: 98, to: 72, dur: 0.17, gain: 0.72, type: "sine" }, harm: [{ mul: 2.0, gain: 0.08, dur: 0.07 }], noise: { gain: 0.1, f: 320, q: 0.7, dur: 0.04, type: "lowpass" } },
+  stone: { name: hant("石子"), body: { f: 300, to: 268, dur: 0.07, gain: 0.5, type: "triangle" }, harm: [{ mul: 1.52, gain: 0.26, dur: 0.05 }], noise: { gain: 0.42, f: 2600, q: 2, dur: 0.012, type: "bandpass" } },
+  keys:  { name: hant("键盘"), body: { f: 128, to: 104, dur: 0.07, gain: 0.5, type: "sine" }, harm: [], noise: { gain: 0.38, f: 900, q: 0.8, dur: 0.03, type: "lowpass" } },
+  glass: { name: hant("玻璃"), body: { f: 880, to: 880, dur: 0.32, gain: 0.22, type: "sine" }, harm: [{ mul: 1.5, gain: 0.1, dur: 0.26 }, { mul: 2.01, gain: 0.05, dur: 0.18 }], noise: { gain: 0.05, f: 5000, q: 3, dur: 0.008, type: "bandpass" } },
 };
 
 // 每个事件是一串敲击：[延迟秒, 音高倍数, 力度倍数, 时值倍数]

@@ -1,10 +1,11 @@
+import { hant } from "./i18n.js";
 // 图表：全部手写 SVG，不依赖第三方库。
 // 约定：数据标记细、条形顶端 4px 圆角并贴着基线、网格和坐标轴淡化、文字用墨色而不是系列色，悬停显示数值。
 import { h } from "./ui.js";
 
 const S = (tag, attrs, ...kids) => h(tag, { svg: 1, ...attrs }, ...kids);
 const css = (name) => `var(--${name})`;
-const fmtDate = (iso) => { const [, m, d] = iso.split("-"); return `${+m}月${+d}日`; };
+const fmtDate = (iso) => { const [, m, d] = iso.split("-"); return hant`${+m}月${+d}日`; };
 
 // FSRS 遗忘曲线公式（与后端一致）：R = (1 + f·t/S)^(-decay)
 const DECAY = 0.1542, FACTOR = Math.pow(0.9, -1 / DECAY) - 1;
@@ -38,16 +39,16 @@ export function memoryIllustration() {
   let ghost = "";
   for (let t = 0; t <= days; t += 1) ghost += `${t ? "L" : "M"}${f(x(t))} ${f(y(recall(t, 9)))}`;
   const txt = { fill: css("on-panel-mute"), style: { font: "500 11.5px var(--mono)", "letter-spacing": ".08em" } };
-  return S("svg", { viewBox: `-8 -8 ${W + 16} ${H + 8}`, role: "img", "aria-label": "遗忘曲线示意：每复习一次，下一次可以隔得更久" },
+  return S("svg", { viewBox: `-8 -8 ${W + 16} ${H + 8}`, role: "img", "aria-label": hant("遗忘曲线示意：每复习一次，下一次可以隔得更久") },
     S("line", { x1: 0, x2: W, y1: y(0.9), y2: y(0.9), stroke: css("panel-line"), "stroke-width": 1.5, "stroke-dasharray": "2 6", "stroke-linecap": "round" }),
     S("text", { x: W, y: y(0.9) + 18, "text-anchor": "end", ...txt }, "90%"),
     S("line", { x1: 0, x2: W, y1: bottom + 14, y2: bottom + 14, stroke: css("panel-line") }),
     S("path", { d: ghost, fill: "none", stroke: css("on-panel-mute"), "stroke-width": 2, "stroke-dasharray": "1 7", "stroke-linecap": "round", opacity: .75 }),
-    S("text", { x: W, y: y(recall(days, 9)) + 20, "text-anchor": "end", ...txt }, "不复习"),
+    S("text", { x: W, y: y(recall(days, 9)) + 20, "text-anchor": "end", ...txt }, hant("不复习")),
     S("path", { d, fill: "none", stroke: css("on-panel"), "stroke-width": 5, "stroke-linejoin": "round", "stroke-linecap": "round", pathLength: 1,
       style: { "stroke-dasharray": 1, "stroke-dashoffset": 1, animation: "slash 2.2s cubic-bezier(.65,0,.35,1) .8s both" } }),
     dots,
-    ["今天", "9 天后", "28 天后", "66 天后"].map((t, i) => S("text", { x: x(reviews[i][0]), y: H - 6, "text-anchor": i ? "middle" : "start", ...txt }, t)),
+    [hant("今天"), hant("9 天后"), hant("28 天后"), hant("66 天后")].map((t, i) => S("text", { x: x(reviews[i][0]), y: H - 6, "text-anchor": i ? "middle" : "start", ...txt }, t)),
   );
 }
 
@@ -92,7 +93,7 @@ function niceStep(raw) {
 }
 
 // 单条遗忘曲线。points: [[天, 保持率]…]；marks: [{t, label, accent}]
-export function curveChart(points, { retention = 0.9, marks = [], height = 200, width = 720, unit = "天" } = {}) {
+export function curveChart(points, { retention = 0.9, marks = [], height = 200, width = 720, unit = hant("天") } = {}) {
   const W = width, padL = 40, padB = 24, padT = 12, plotH = height - padB - padT, plotW = W - padL - 10;
   const span = points[points.length - 1][0] || 1;
   const lo = Math.max(0, Math.floor(Math.min(retention, ...points.map((p) => p[1])) * 10 - 1) / 10);
@@ -104,7 +105,7 @@ export function curveChart(points, { retention = 0.9, marks = [], height = 200, 
   const ticks = niceStep(span / 5);
   for (let t = 0; t <= span + 1e-6; t += ticks) svg.append(S("text", { x: x(t), y: height - 5, "text-anchor": "middle" }, t ? `${+t.toFixed(1)} ${unit}` : "0"));
   svg.append(S("line", { x1: padL, x2: W - 10, y1: y(retention), y2: y(retention), stroke: css("accent"), "stroke-dasharray": "3 5", "stroke-width": 1.2 }),
-    S("text", { x: W - 12, y: y(retention) - 6, "text-anchor": "end", style: { fill: css("accent") } }, `期望 ${Math.round(retention * 100)}%`));
+    S("text", { x: W - 12, y: y(retention) - 6, "text-anchor": "end", style: { fill: css("accent") } }, hant`期望 ${Math.round(retention * 100)}%`));
   const d = points.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join("");
   svg.append(S("path", { d: `${d}L${x(span)} ${y(lo)}L${x(0)} ${y(lo)}z`, fill: css("line"), style: { animation: "fade 1.2s .4s both" } }),
     S("path", { d, fill: "none", stroke: css("ink"), "stroke-width": 2, pathLength: 1, style: { "stroke-dasharray": 1, "stroke-dashoffset": 1, animation: "slash 1.6s cubic-bezier(.65,0,.35,1) .1s both" } }));
@@ -128,6 +129,6 @@ export function heatmap(days, todayIso) {
   return h("div", { class: "heat" },
     Array.from({ length: pad }, () => h("i", { class: "pad" })),
     days.map((d, i) => h("i", { "data-l": level(d.count), class: d.date === todayIso ? "today" : null,
-      "data-tip": `${fmtDate(d.date)}<br>${d.count} 次`, style: { animation: `fade .5s ${Math.floor(i / 7) * 16}ms both` } })));
+      "data-tip": hant`${fmtDate(d.date)}<br>${d.count} 次`, style: { animation: `fade .5s ${Math.floor(i / 7) * 16}ms both` } })));
 }
 export { fmtDate };

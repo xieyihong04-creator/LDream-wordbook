@@ -7,6 +7,13 @@
 
 <字体目录> 里放 Google Fonts 仓库 (github.com/google/fonts, 均为 SIL OFL 1.1) 里的四个可变字体：
     NotoSerifSC[wght].ttf   NotoSerifJP[wght].ttf   Inter[opsz,wght].ttf   JetBrainsMono[wght].ttf
+
+繁体介面只需要补字形时（不动现有四套字体）：
+
+    python tools/build_fonts.py --hant-src <目录>
+
+<目录> 里放 NotoSerifTC[wght].ttf 与 NotoSansTC[wght].ttf，生成 serif-hant.woff2 / sans-hant.woff2，
+只作为 zh-Hant 的兜底字体（簡中用戶完全不受影響）。
 """
 from __future__ import annotations
 
@@ -43,6 +50,36 @@ def jlpt_chars() -> set[int]:
     return {ord(c) for c in text if "㐀" <= c <= "鿿"}
 
 
+HANT_PUNCT = {ord(c) for c in "，。、！？；：「」『』（）《》〈〉—…·～"}
+
+
+def hant_chars() -> set[int]:
+    """繁體介面與詞典轉換後會出現的漢字（只給 zh-Hant 的兜底字體用）。"""
+    from opencc import OpenCC
+
+    tw, twd = OpenCC("s2twp"), OpenCC("s2tw")
+    chars: set[int] = set(HANT_PUNCT)
+    # 界面：源碼（i18n.js 裡已是繁體）逐字轉成繁體後收集。只收轉換結果，避免把簡體專用字形塞進來。
+    for p in list(WEB.rglob("*.html")) + list(WEB.rglob("*.js")):
+        for ch in p.read_text(encoding="utf-8"):
+            if "一" <= ch <= "鿿":
+                chars |= {ord(c) for c in tw.convert(ch) if "一" <= c <= "鿿"}
+    # 詞典：只取中文欄位（英語詞的 translation / translation_zh；日語詞的 translation_zh 才是中文）
+    for lang in ("en", "ja"):
+        db = sqlite3.connect(ROOT / "shici" / "data" / f"dict_{lang}.db")
+        cols = {r[1] for r in db.execute("PRAGMA table_info(entries)")}
+        use = ("translation", "translation_zh") if lang == "en" else ("translation_zh",)
+        for col in use:
+            if col in cols:
+                for (v,) in db.execute(f"SELECT {col} FROM entries WHERE {col} IS NOT NULL"):
+                    chars |= {ord(c) for c in twd.convert(v) if "一" <= c <= "鿿"}
+        scols = {r[1] for r in db.execute("PRAGMA table_info(sentences)")}
+        if "zh" in scols:
+            for (v,) in db.execute("SELECT zh FROM sentences WHERE zh IS NOT NULL"):
+                chars |= {ord(c) for c in twd.convert(v) if "一" <= c <= "鿿"}
+    return chars
+
+
 def make(src: Path, out: str, unicodes: set[int], limits: dict, features=("kern", "mark", "mkmk", "ccmp", "locl")) -> None:
     font = TTFont(src)
     opts = subset.Options()
@@ -63,9 +100,23 @@ def make(src: Path, out: str, unicodes: set[int], limits: dict, features=("kern"
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--src", required=True, type=Path)
+    ap.add_argument("--src", type=Path)
+    ap.add_argument("--hant-src", type=Path, help="只生成繁體兜底字體（NotoSerifTC / NotoSansTC）")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
+    if a.hant_src:
+        find = lambda pat: next(p for p in a.hant_src.iterdir() if re.search(pat, p.name))  # noqa: E731
+        chars = hant_chars()
+        make(find(r"NotoSerifTC.*\.ttf$"), "serif-hant.woff2", chars, {"wght": (500, 900)})
+        make(find(r"NotoSansTC.*\.ttf$"), "sans-hant.woff2", chars, {"wght": (300, 800)})
+        # 少數日文新字體 / 生僻字在 TC 字型裡沒有，用 SC 字型補一個很小的補充檔
+        missing = chars - set(TTFont(OUT / "serif-hant.woff2").getBestCmap())
+        if missing:
+            make(find(r"NotoSerifSC.*\.ttf$"), "serif-hant-x.woff2", missing, {"wght": (500, 900)})
+            make(find(r"NotoSansSC.*\.ttf$"), "sans-hant-x.woff2", missing, {"wght": (300, 800)})
+        raise SystemExit(0)
+    if not a.src:
+        ap.error("需要 --src 或 --hant-src")
     find = lambda pat: next(p for p in a.src.iterdir() if re.search(pat, p.name))  # noqa: E731
     make(find(r"NotoSerifSC.*\.ttf$"), "serif.woff2", LATIN | CJK_PUNCT | ui_chars(), {"wght": (500, 900)})
     make(find(r"NotoSerifJP.*\.ttf$"), "serif-jp.woff2", KANA | CJK_PUNCT | jlpt_chars(), {"wght": 700})

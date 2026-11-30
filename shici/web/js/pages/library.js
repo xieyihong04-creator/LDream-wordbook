@@ -1,10 +1,11 @@
+import { hant } from "../i18n.js";
 // 词库：词书、我的词表、单词列表、单词详情、添加单词、导入词表。
 import { api, speak } from "../api.js";
 import { h, $, fill, icons, defBlock, exampleEl, toast, fail, openLayer, ask, fmtDue, pct, STATUS, debounce, bindTips, wordExtras } from "../ui.js";
 import { app, refreshNav } from "../app.js";
 import { curveChart } from "../charts.js";
 
-const FILTERS = [["all", "全部"], ["new", "未学"], ["learning", "学习中"], ["young", "复习中"], ["mature", "已掌握"], ["suspended", "已搁置"]];
+const FILTERS = [["all", hant("全部")], ["new", hant("未学")], ["learning", hant("学习中")], ["young", hant("复习中")], ["mature", hant("已掌握")], ["suspended", hant("已搁置")]];
 const PAGE = 60;
 
 export async function mount(root) {
@@ -14,28 +15,28 @@ export async function mount(root) {
   const booksEl = h("div", { class: "books scroll" });
   let booksShown = false;
   const wordsEl = h("div", { class: "words scroll" });
-  const headEl = h("div", { class: "words-head rise", style: { "--i": 3 } }, ["单词", "读音", "释义", "状态", "下次复习"].map((t) => h("span", { class: "label", text: t })));
+  const headEl = h("div", { class: "words-head rise", style: { "--i": 3 } }, [hant("单词"), hant("读音"), hant("释义"), hant("状态"), hant("下次复习")].map((t) => h("span", { class: "label", text: t })));
   // 列表右边有滚动条，会比表头窄一截；量出滚动条宽度补到表头和排序按钮上，
   // 让表头的线、每一行（包括悬停高亮）和排序按钮右端对齐
   const alignHead = () => { headEl.style.marginRight = sortSeg.style.marginRight = Math.max(0, wordsEl.offsetWidth - wordsEl.clientWidth) + "px"; };
   const ro = new ResizeObserver(alignHead);
   ro.observe(wordsEl);
-  const titleEl = h("h2", { class: "h2", text: "全部单词" });
+  const titleEl = h("h2", { class: "h2", text: hant("全部单词") });
   const countEl = h("span", { class: "label" });
   // 手机上词书列表放不下：顶部放一张“当前词书”卡片，点开后从底部弹出完整的词书列表（就是电脑版左栏那份）
   const phone = () => matchMedia("(max-width: 720px)").matches;
-  const pickTitle = h("b", { class: "pick-t", text: "全部单词" }), pickMeta = h("span", { class: "pick-m" });
+  const pickTitle = h("b", { class: "pick-t", text: hant("全部单词") }), pickMeta = h("span", { class: "pick-m" });
   const pickEl = h("button", { class: "book-pick rise", style: { "--i": 1 }, onclick: () => openPicker() },
-    h("span", { class: "pick-txt" }, h("span", { class: "label", text: "BOOK · 当前词书" }), pickTitle, pickMeta),
-    h("span", { class: "pick-go" }, "切换", h("i", { html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>' })));
+    h("span", { class: "pick-txt" }, h("span", { class: "label", text: hant("BOOK · 当前词书") }), pickTitle, pickMeta),
+    h("span", { class: "pick-go" }, hant("切换"), h("i", { html: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>' })));
   let sheet = null;
   function openPicker() {
     const home = booksEl.parentNode;
     sheet = openLayer("sheet", (close) => [
       h("div", { class: "sheet-head" }, h("i", { class: "grab" }),
-        h("div", {}, h("span", { class: "label", text: "BOOKS · 词书" }), h("h3", { class: "h2", text: "选择词书" })),
-        h("button", { class: "icon-btn", "aria-label": "关闭", html: icons.close, onclick: close })),
-      h("p", { class: "sheet-tip", text: "点一本词书查看它的单词；点右边的按钮加入或移出学习计划。" }),
+        h("div", {}, h("span", { class: "label", text: hant("BOOKS · 词书") }), h("h3", { class: "h2", text: hant("选择词书") })),
+        h("button", { class: "icon-btn", "aria-label": hant("关闭"), html: icons.close, onclick: close })),
+      h("p", { class: "sheet-tip", text: hant("点一本词书查看它的单词；点右边的按钮加入或移出学习计划。") }),
       h("div", { class: "sheet-body scroll" }, booksEl),
     ], { onClose: () => { home.append(booksEl); sheet = null; } });
   }
@@ -56,7 +57,7 @@ export async function mount(root) {
   const fMenu = h("div", { class: "fmenu", role: "menu" }, fItems);
   const syncFilter = () => {
     const on = FILTERS.filter(([k]) => S.filters.has(k));
-    fLabel.textContent = !on.length ? "全部状态" : on.length === 1 ? on[0][1] : `${on[0][1]} 等 ${on.length} 项`;
+    fLabel.textContent = !on.length ? hant("全部状态") : on.length === 1 ? on[0][1] : hant`${on[0][1]} 等 ${on.length} 项`;
     fItems.forEach((b) => b.classList.toggle("on", b.dataset.f === "all" ? !on.length : S.filters.has(b.dataset.f)));
     fBtn.classList.toggle("active", !!on.length);
   };
@@ -73,34 +74,34 @@ export async function mount(root) {
   const fWrap = h("div", { class: "fwrap" }, fBtn, fMenu);
   chips.addEventListener("click", () => syncFilter());
   syncFilter();
-  const search = h("input", { class: "field", type: "search", placeholder: "搜索单词", "aria-label": "搜索单词" });
+  const search = h("input", { class: "field", type: "search", placeholder: hant("搜索单词"), "aria-label": hant("搜索单词") });
   search.addEventListener("input", debounce(() => { S.q = search.value; loadWords(true); }));
   // 搜索范围（手机版显示在搜索框右边）：在所有词里搜，还是只在当前选的词书里搜。电脑版不显示，保持只搜当前词书
   S.scope = phone() ? "all" : "book";
-  const scopeSeg = h("div", { class: "sscope", role: "group", "aria-label": "搜索范围" }, [["all", "全部"], ["book", "本书"]].map(([k, t]) =>
-    h("button", { "data-k": k, class: S.scope === k ? "on" : "", text: t, title: k === "all" ? "在所有词里搜索" : "只在当前词书里搜索", onclick: () => {
+  const scopeSeg = h("div", { class: "sscope", role: "group", "aria-label": hant("搜索范围") }, [["all", hant("全部")], ["book", hant("本书")]].map(([k, t]) =>
+    h("button", { "data-k": k, class: S.scope === k ? "on" : "", text: t, title: k === "all" ? hant("在所有词里搜索") : hant("只在当前词书里搜索"), onclick: () => {
       S.scope = k; [...scopeSeg.children].forEach((b) => b.classList.toggle("on", b.dataset.k === k));
-      search.placeholder = k === "all" ? "在全部单词里搜索" : "在当前词书里搜索";
+      search.placeholder = k === "all" ? hant("在全部单词里搜索") : hant("在当前词书里搜索");
       if (S.q) loadWords(true);
     } })));
   const searchBox = h("div", { class: "search" }, h("span", { html: icons.search }), search, scopeSeg);
   const syncScope = () => {
     searchBox.classList.toggle("scoped", S.source !== null);  // 选的是“全部单词”时两种范围一样，不显示切换
-    search.placeholder = S.source === null ? "搜索单词" : S.scope === "all" ? "在全部单词里搜索" : "在当前词书里搜索";
+    search.placeholder = S.source === null ? hant("搜索单词") : S.scope === "all" ? hant("在全部单词里搜索") : hant("在当前词书里搜索");
   };
-  const sortSeg = h("div", { class: "seg" }, [["due", "到期"], ["term", "字母"], ["added", "最近添加"]].map(([k, t]) =>
+  const sortSeg = h("div", { class: "seg" }, [["due", hant("到期")], ["term", hant("字母")], ["added", hant("最近添加")]].map(([k, t]) =>
     h("button", { class: k === "due" ? "on" : "", text: t, onclick: (e) => { S.sort = k; [...sortSeg.children].forEach((b) => b.classList.toggle("on", b === e.target)); loadWords(true); } })));
 
   // ---- 多选：勾选一批词，一起优先学 / 搁置 / 恢复 / 重新学 / 删除 ----
-  const multiBtn = h("button", { class: "chip multi", title: "勾选多个词一起操作（按住 Shift 点击可以连选）", onclick: () => setSelecting(!S.selecting) }, h("i"), h("span", { text: "多选" }));
+  const multiBtn = h("button", { class: "chip multi", title: hant("勾选多个词一起操作（按住 Shift 点击可以连选）"), onclick: () => setSelecting(!S.selecting) }, h("i"), h("span", { text: hant("多选") }));
   const cntEl = h("b", { text: "0" });
   const bulkBtns = {};
   const bulkBtn = (key, text, cls) => (bulkBtns[key] = h("button", { class: cls || "", "data-k": key, text, onclick: () => bulk(key) }));
-  const allBtn = h("button", { text: "全选", onclick: () => selectAll() });
+  const allBtn = h("button", { text: hant("全选"), onclick: () => selectAll() });
   const bulkbar = h("div", { class: "bulkbar", "data-sfx": "bar" },
-    h("span", { class: "cnt" }, "已选", cntEl, "个"), allBtn, h("span", { class: "sepv" }),
-    bulkBtn("prioritize", "优先学"), bulkBtn("suspend", "搁置"), bulkBtn("resume", "恢复"), bulkBtn("reset", "重新学"), bulkBtn("delete", "删除", "warn"),
-    h("span", { class: "sepv" }), h("button", { text: "完成", onclick: () => setSelecting(false) }));
+    h("span", { class: "cnt" }, hant("已选"), cntEl, hant("个")), allBtn, h("span", { class: "sepv" }),
+    bulkBtn("prioritize", hant("优先学")), bulkBtn("suspend", hant("搁置")), bulkBtn("resume", hant("恢复")), bulkBtn("reset", hant("重新学")), bulkBtn("delete", hant("删除"), "warn"),
+    h("span", { class: "sepv" }), h("button", { text: hant("完成"), onclick: () => setSelecting(false) }));
   let mainEl;
   function setSelecting(on) {
     S.selecting = on; S.last = -1;
@@ -109,14 +110,14 @@ export async function mount(root) {
     mainEl.classList.toggle("selecting", on);
     mainEl.parentElement.classList.toggle("selecting", on);
     multiBtn.classList.toggle("on", on);
-    multiBtn.lastChild.textContent = on ? "退出多选" : "多选";
+    multiBtn.lastChild.textContent = on ? hant("退出多选") : hant("多选");
     paintSel();
   }
   function paintSel() {
     if (S.selecting) cntEl.textContent = S.sel.size.toLocaleString("en-US");  // 退出多选时不把数字改成 0（栏正在淡出）
     for (const b of Object.values(bulkBtns)) b.disabled = !S.sel.size;
     const allOn = S.total && S.sel.size >= S.total;
-    allBtn.textContent = allOn ? "全不选" : phone() ? "全选" : `全选 ${S.total.toLocaleString("en-US")} 个`;  // 手机上不写个数，一排放得下
+    allBtn.textContent = allOn ? hant("全不选") : phone() ? hant("全选") : hant`全选 ${S.total.toLocaleString("en-US")} 个`;  // 手机上不写个数，一排放得下
     for (const r of wordsEl.querySelectorAll(".word-row")) r.classList.toggle("picked", S.sel.has(+r.dataset.id));
   }
   function pick(row, e) {
@@ -157,13 +158,13 @@ export async function mount(root) {
   async function bulk(action) {
     const n = S.sel.size, ids = [...S.sel];
     if (!n) return;
-    const sure = { reset: ["重新学这 " + n + " 个词？", "它们的学习记录会清零，当作新词重新出现。", { ok: "重新学" }],
-                   delete: ["删除这 " + n + " 个词？", "这些词和它们的学习记录会从词库里删掉，不能恢复。", { ok: "删除", danger: true }] }[action];
+    const sure = { reset: [hant("重新学这 ") + n + hant(" 个词？"), hant("它们的学习记录会清零，当作新词重新出现。"), { ok: hant("重新学") }],
+                   delete: [hant("删除这 ") + n + hant(" 个词？"), hant("这些词和它们的学习记录会从词库里删掉，不能恢复。"), { ok: hant("删除"), danger: true }] }[action];
     if (sure && !(await ask(...sure))) return;
     try {
       await api("items_bulk", { ids, action });
-      toast({ prioritize: `${n} 个词已排到新词最前面`, suspend: `已搁置 ${n} 个词，不会再出现在复习里`, resume: `已恢复 ${n} 个词`,
-              reset: `${n} 个词已重置为新词`, delete: `已删除 ${n} 个词` }[action]);
+      toast({ prioritize: hant`${n} 个词已排到新词最前面`, suspend: hant`已搁置 ${n} 个词，不会再出现在复习里`, resume: hant`已恢复 ${n} 个词`,
+              reset: hant`${n} 个词已重置为新词`, delete: hant`已删除 ${n} 个词` }[action]);
       S.sel.clear(); S.last = -1;
       await reload();
     } catch (e) { fail(e); }
@@ -171,10 +172,10 @@ export async function mount(root) {
 
   root.append(h("div", { class: "library" },
     h("aside", { class: "lib-side" },
-      h("div", { class: "rise" }, h("span", { class: "label", html: "<b>02</b> / LIBRARY<span class=\"sep\">·</span>词库" })),
+      h("div", { class: "rise" }, h("span", { class: "label", html: hant("<b>02</b> / LIBRARY<span class=\"sep\">·</span>词库") })),
       h("div", { class: "acts rise", style: { "--i": 1 } },
-        h("button", { class: "btn sm", onclick: () => addWordModal(reload) }, "＋ 添加单词"),
-        h("button", { class: "btn ghost sm", onclick: () => importModal(reload) }, "导入词表")),
+        h("button", { class: "btn sm", onclick: () => addWordModal(reload) }, hant("＋ 添加单词")),
+        h("button", { class: "btn ghost sm", onclick: () => importModal(reload) }, hant("导入词表"))),
       pickEl, booksEl),
     h("div", { class: "lib-main" },
       h("div", { class: "lib-head rise", style: { "--i": 1 } }, h("div", {}, countEl, titleEl), multiBtn),
@@ -204,9 +205,9 @@ export async function mount(root) {
       const p = b.in_plan ? b.learned / b.in_plan : 0;
       const el = h("div", { class: "book" + (S.source === src ? " sel" : ""), onclick: () => select(src, b.title) },
         h("div", { class: "t" }, h("span", { text: b.title, title: b.title }), isBook && b.subtitle !== b.title ? h("small", { text: b.subtitle }) : null),
-        h("div", { class: "m", text: b.enabled === false ? `${b.count.toLocaleString("en-US")} 词` : `已学 ${b.learned} / ${b.in_plan.toLocaleString("en-US")}` }),
-        h("button", { class: "plan" + (b.enabled !== false && isBook ? " on" : ""), text: b.enabled !== false ? (isBook ? "计划中" : "移出") : "加入计划",
-          title: b.enabled !== false ? "点击移出学习计划（学过的词会保留）" : "加入学习计划",
+        h("div", { class: "m", text: b.enabled === false ? hant`${b.count.toLocaleString("en-US")} 词` : hant`已学 ${b.learned} / ${b.in_plan.toLocaleString("en-US")}` }),
+        h("button", { class: "plan" + (b.enabled !== false && isBook ? " on" : ""), text: b.enabled !== false ? (isBook ? hant("计划中") : hant("移出")) : hant("加入计划"),
+          title: b.enabled !== false ? hant("点击移出学习计划（学过的词会保留）") : hant("加入学习计划"),
           onclick: (e) => { e.stopPropagation(); toggle(b, src, isBook, e.target); } }),
         h("div", { class: "bar" }, h("i")));
       requestAnimationFrame(() => el.style.setProperty("--p", p));
@@ -215,14 +216,14 @@ export async function mount(root) {
     const en = d.books.filter((b) => b.lang === "en"), ja = d.books.filter((b) => b.lang === "ja");
     const cur = S.source === null ? null : [...d.lists.map((b) => [b.id, b]), ...d.books.map((b) => ["book:" + b.id, b])].find(([k]) => k === S.source)?.[1];
     const inPlan = d.lists.length + d.books.filter((b) => b.enabled !== false).length;
-    pickTitle.textContent = cur ? cur.title : "全部单词";
-    pickMeta.textContent = !cur ? (inPlan ? `${inPlan} 本在学习计划中 · 共 ${d.lists.length + d.books.length} 本可选` : `还没有词书在计划中 · 共 ${d.books.length} 本可选`)
-      : cur.enabled === false ? `${cur.count.toLocaleString("en-US")} 词 · 未加入计划` : `已学 ${cur.learned} / ${cur.in_plan.toLocaleString("en-US")}`;
+    pickTitle.textContent = cur ? cur.title : hant("全部单词");
+    pickMeta.textContent = !cur ? (inPlan ? hant`${inPlan} 本在学习计划中 · 共 ${d.lists.length + d.books.length} 本可选` : hant`还没有词书在计划中 · 共 ${d.books.length} 本可选`)
+      : cur.enabled === false ? hant`${cur.count.toLocaleString("en-US")} 词 · 未加入计划` : hant`已学 ${cur.learned} / ${cur.in_plan.toLocaleString("en-US")}`;
     fill(booksEl, 
-      h("div", { class: "book" + (S.source === null ? " sel" : ""), onclick: () => select(null, "全部单词") }, h("div", { class: "t", text: "全部单词" }), h("div", { class: "m", text: "词库里的所有词" })),
-      d.lists.length ? [h("h4", { class: "label", text: "我的词表" }), d.lists.map((b) => row(b, b.id, false))] : null,
-      h("h4", { class: "label", text: "英语词书" }), en.map((b) => row(b, "book:" + b.id, true)),
-      h("h4", { class: "label", text: "日语词书 · JLPT" }), ja.map((b) => row(b, "book:" + b.id, true)));
+      h("div", { class: "book" + (S.source === null ? " sel" : ""), onclick: () => select(null, hant("全部单词")) }, h("div", { class: "t", text: hant("全部单词") }), h("div", { class: "m", text: hant("词库里的所有词") })),
+      d.lists.length ? [h("h4", { class: "label", text: hant("我的词表") }), d.lists.map((b) => row(b, b.id, false))] : null,
+      h("h4", { class: "label", text: hant("英语词书") }), en.map((b) => row(b, "book:" + b.id, true)),
+      h("h4", { class: "label", text: hant("日语词书 · JLPT") }), ja.map((b) => row(b, "book:" + b.id, true)));
     // 第一次进入词库时，侧栏的词书和右边的单词行一样依次浮现；之后刷新（加入/移出计划）不再重播
     if (!booksShown) {
       booksShown = true;
@@ -245,11 +246,11 @@ export async function mount(root) {
     try {
       if (b.enabled === false) {
         const r = await api("book_enable", { id: b.id });
-        toast(`《${b.title}》已加入计划，新增 ${r.added} 词`);
+        toast(hant`《${b.title}》已加入计划，新增 ${r.added} 词`);
       } else {
         const r = await api("source_remove", { id: src });
-        toast(`已移出《${b.title}》：删除 ${r.removed} 个没学过的词${r.kept ? `，保留 ${r.kept} 个学过的` : ""}`);
-        if (S.source === src) { S.source = null; titleEl.textContent = "全部单词"; }
+        toast(hant`已移出《${b.title}》：删除 ${r.removed} 个没学过的词${r.kept ? hant`，保留 ${r.kept} 个学过的` : ""}`);
+        if (S.source === src) { S.source = null; titleEl.textContent = hant("全部单词"); }
       }
       await reload();
     } catch (e) { fail(e); btn.disabled = false; }
@@ -279,11 +280,11 @@ export async function mount(root) {
     S.offset += d.items.length;
     if (S.selecting) paintSel();
     if (!d.total) {
-      fill(wordsEl, h("div", { class: "empty" }, h("p", { class: "h3", text: S.q || S.filters.size ? "没有符合条件的词" : "这里还没有词" }),
-        h("p", { text: S.q || S.filters.size ? "换个搜索词或筛选条件试试。" : phone() ? "选一本词书加入学习计划，或者添加、导入自己的词。" : "在左边把一本词书加入计划，或者添加、导入自己的词。" }),
-        !S.q && !S.filters.size && phone() ? h("button", { class: "btn sm", style: { "margin-top": "18px" }, onclick: () => openPicker() }, "选择词书") : null));
+      fill(wordsEl, h("div", { class: "empty" }, h("p", { class: "h3", text: S.q || S.filters.size ? hant("没有符合条件的词") : hant("这里还没有词") }),
+        h("p", { text: S.q || S.filters.size ? hant("换个搜索词或筛选条件试试。") : phone() ? hant("选一本词书加入学习计划，或者添加、导入自己的词。") : hant("在左边把一本词书加入计划，或者添加、导入自己的词。") }),
+        !S.q && !S.filters.size && phone() ? h("button", { class: "btn sm", style: { "margin-top": "18px" }, onclick: () => openPicker() }, hant("选择词书")) : null));
     } else if (S.offset < d.total) {
-      wordsEl.append(h("button", { class: "btn ghost sm more", onclick: () => loadWords(false) }, `再显示 ${Math.min(PAGE, d.total - S.offset)} 个`));
+      wordsEl.append(h("button", { class: "btn ghost sm more", onclick: () => loadWords(false) }, hant`再显示 ${Math.min(PAGE, d.total - S.offset)} 个`));
     }
   }
 
@@ -303,50 +304,50 @@ export async function itemDrawer(id, onChange) {
   const body = h("div", { class: "drawer-body scroll" });
   const foot = h("div", { class: "drawer-foot" });
   const layer = openLayer("drawer", (close) => [
-    h("div", { class: "drawer-head" }, h("span", { class: "label", text: "WORD · 单词详情" }), h("button", { class: "icon-btn", "aria-label": "关闭", html: icons.close, onclick: close })),
+    h("div", { class: "drawer-head" }, h("span", { class: "label", text: hant("WORD · 单词详情") }), h("button", { class: "icon-btn", "aria-label": hant("关闭"), html: icons.close, onclick: close })),
     body, foot], { onClose: () => dirty && onChange?.() });
   bindTips(layer.box);
 
   function render() {
     const c = it.card, now = Date.now() / 1000;
-    const def = h("textarea", { class: "field", rows: 3, placeholder: "留空则使用内置词典的释义" });
+    const def = h("textarea", { class: "field", rows: 3, placeholder: hant("留空则使用内置词典的释义") });
     def.value = it.custom_definition ? it.definition : "";
-    const note = h("textarea", { class: "field", rows: 2, placeholder: "写一句帮自己记住它的话…" });
+    const note = h("textarea", { class: "field", rows: 2, placeholder: hant("写一句帮自己记住它的话…") });
     note.value = it.note;
-    const exEn = h("input", { class: "field", placeholder: "例句（原文）" }), exZh = h("input", { class: "field", placeholder: "译文（可不填）", style: { "margin-top": "8px" } });
+    const exEn = h("input", { class: "field", placeholder: hant("例句（原文）") }), exZh = h("input", { class: "field", placeholder: hant("译文（可不填）"), style: { "margin-top": "8px" } });
     const kv = (k, v) => h("div", {}, h("span", { class: "label", text: k }), h("span", { class: "num", text: v }));
     fill(body, 
       h("span", { class: "label", style: { display: "flex", gap: "8px", "align-items": "center", "margin-top": "14px" } }, h("i", { class: "dot " + it.status }), STATUS[it.status], it.sources.length ? " · " + it.sources.join(" / ") : ""),
       h("h2", { class: "term", lang: it.lang, text: it.term }),
       h("div", { class: "reading" }, it.reading ? (it.lang === "ja" ? it.reading : `/${it.reading}/`) : "",
-        h("button", { class: "icon-btn", "aria-label": "朗读", html: icons.speaker, onclick: () => speak(it.term, it.lang) })),
-      h("section", {}, h("span", { class: "label", text: "DEFINITION · 释义" }), defBlock(it.definition, 12, { style: { "max-height": "none" } }),
-        it.auto_def ? h("p", { class: "auto-def", text: "这条中文释义是程序自动匹配的，仅供参考。" }) : null),
-      wordExtras(it) ? h("section", {}, h("span", { class: "label", text: "WORD FAMILY · 词根与近反义" }), wordExtras(it)) : null,
-      c ? h("section", {}, h("span", { class: "label", text: "MEMORY · 记忆状态" }),
-        h("div", { class: "kv" }, kv("现在还记得", pct(c.recall)), kv("稳定度", c.stability < 10 ? c.stability.toFixed(1) + " 天" : Math.round(c.stability) + " 天"),
-          kv("下次复习", fmtDue(c.due, now)), kv("复习 / 遗忘", `${c.reps} / ${c.lapses}`)),
+        h("button", { class: "icon-btn", "aria-label": hant("朗读"), html: icons.speaker, onclick: () => speak(it.term, it.lang) })),
+      h("section", {}, h("span", { class: "label", text: hant("DEFINITION · 释义") }), defBlock(it.definition, 12, { style: { "max-height": "none" } }),
+        it.auto_def ? h("p", { class: "auto-def", text: hant("这条中文释义是程序自动匹配的，仅供参考。") }) : null),
+      wordExtras(it) ? h("section", {}, h("span", { class: "label", text: hant("WORD FAMILY · 词根与近反义") }), wordExtras(it)) : null,
+      c ? h("section", {}, h("span", { class: "label", text: hant("MEMORY · 记忆状态") }),
+        h("div", { class: "kv" }, kv(hant("现在还记得"), pct(c.recall)), kv(hant("稳定度"), c.stability < 10 ? c.stability.toFixed(1) + hant(" 天") : Math.round(c.stability) + hant(" 天")),
+          kv(hant("下次复习"), fmtDue(c.due, now)), kv(hant("复习 / 遗忘"), `${c.reps} / ${c.lapses}`)),
         h("div", { class: "chart", style: { padding: "18px 0 0" } }, curveChart(c.curve, { retention: c.retention, height: 200, width: 490,
-          marks: [{ t: c.elapsed_days, label: "现在", accent: true }, ...(c.due_days > c.elapsed_days + c.span * 0.06 ? [{ t: c.due_days, label: "下次复习" }] : [])] })),
-        it.logs.length ? h("div", { style: { "margin-top": "14px" } }, h("span", { class: "label", style: { display: "block", "margin-bottom": "10px" }, text: "最近的评分（新 → 旧）" }),
-          h("div", { class: "hist" }, it.logs.map((l) => h("i", { class: "r" + l.rating, "data-tip": `${new Date(l.ts * 1000).toLocaleDateString("zh-CN")}<br>${["", "忘记", "模糊", "认识", "太简单"][l.rating]}${l.mode === "spell" ? " · 拼写" : ""}` })))) : null) : null,
-      h("section", {}, h("span", { class: "label", text: "EXAMPLES · 例句" }),
+          marks: [{ t: c.elapsed_days, label: hant("现在"), accent: true }, ...(c.due_days > c.elapsed_days + c.span * 0.06 ? [{ t: c.due_days, label: hant("下次复习") }] : [])] })),
+        it.logs.length ? h("div", { style: { "margin-top": "14px" } }, h("span", { class: "label", style: { display: "block", "margin-bottom": "10px" }, text: hant("最近的评分（新 → 旧）") }),
+          h("div", { class: "hist" }, it.logs.map((l) => h("i", { class: "r" + l.rating, "data-tip": `${new Date(l.ts * 1000).toLocaleDateString("zh-CN")}<br>${["", hant("忘记"), hant("模糊"), hant("认识"), hant("太简单")][l.rating]}${l.mode === "spell" ? hant(" · 拼写") : ""}` })))) : null) : null,
+      h("section", {}, h("span", { class: "label", text: hant("EXAMPLES · 例句") }),
         it.examples.length ? it.examples.map((ex, i) => {
           const el = exampleEl(ex, it.term, it.lang);
-          if (i < it.my_examples.length) el.append(h("button", { class: "link", style: { "margin-top": "4px" }, text: "删除这条", onclick: () => save({ examples: it.my_examples.filter((_, j) => j !== i) }, "例句已删除") }));
+          if (i < it.my_examples.length) el.append(h("button", { class: "link", style: { "margin-top": "4px" }, text: hant("删除这条"), onclick: () => save({ examples: it.my_examples.filter((_, j) => j !== i) }, hant("例句已删除")) }));
           return el;
-        }) : h("p", { class: "mute small", text: "暂时没有例句。" }),
+        }) : h("p", { class: "mute small", text: hant("暂时没有例句。") }),
         h("div", { style: { "margin-top": "12px" } }, exEn, exZh,
-          h("button", { class: "btn ghost sm", style: { "margin-top": "10px" }, onclick: () => exEn.value.trim() ? save({ examples: [...it.my_examples, { en: exEn.value, zh: exZh.value }] }, "例句已添加") : exEn.focus() }, "添加例句"))),
-      h("section", {}, h("span", { class: "label", text: "MEMO · 助记" }), note),
-      h("section", {}, h("span", { class: "label", text: "CUSTOM · 自定义释义" }), def,
-        h("button", { class: "btn sm", style: { "margin-top": "12px" }, onclick: () => save({ note: note.value, definition: def.value }, "已保存") }, "保存助记和释义")));
+          h("button", { class: "btn ghost sm", style: { "margin-top": "10px" }, onclick: () => exEn.value.trim() ? save({ examples: [...it.my_examples, { en: exEn.value, zh: exZh.value }] }, hant("例句已添加")) : exEn.focus() }, hant("添加例句")))),
+      h("section", {}, h("span", { class: "label", text: hant("MEMO · 助记") }), note),
+      h("section", {}, h("span", { class: "label", text: hant("CUSTOM · 自定义释义") }), def,
+        h("button", { class: "btn sm", style: { "margin-top": "12px" }, onclick: () => save({ note: note.value, definition: def.value }, hant("已保存")) }, hant("保存助记和释义"))));
     fill(foot, 
-      h("button", { class: "btn ghost sm", onclick: () => save({ suspended: !it.suspended }, it.suspended ? "已恢复，会重新出现在复习里" : "已搁置，不会再出现在复习里") }, it.suspended ? "恢复学习" : "搁置（已经很熟）"),
-      c ? h("button", { class: "btn ghost sm", onclick: async () => (await ask("重新学这个词？", "它的学习记录会清零，当作新词重新出现。", { ok: "重新学" })) && save({ reset: true }, "已重置为新词") }, "重新学") : null,
+      h("button", { class: "btn ghost sm", onclick: () => save({ suspended: !it.suspended }, it.suspended ? hant("已恢复，会重新出现在复习里") : hant("已搁置，不会再出现在复习里")) }, it.suspended ? hant("恢复学习") : hant("搁置（已经很熟）")),
+      c ? h("button", { class: "btn ghost sm", onclick: async () => (await ask(hant("重新学这个词？"), hant("它的学习记录会清零，当作新词重新出现。"), { ok: hant("重新学") })) && save({ reset: true }, hant("已重置为新词")) }, hant("重新学")) : null,
       h("button", { class: "btn danger sm", style: { "margin-left": "auto" }, onclick: async () => {
-        if (!(await ask(`删除「${it.term}」？`, "这个词和它的学习记录会从词库里删掉，不能恢复。", { ok: "删除", danger: true }))) return;
-        try { await api("item_delete", { ids: [id] }); dirty = true; toast("已删除"); layer.close(); } catch (e) { fail(e); } } }, "删除"));
+        if (!(await ask(hant`删除「${it.term}」？`, hant("这个词和它的学习记录会从词库里删掉，不能恢复。"), { ok: hant("删除"), danger: true }))) return;
+        try { await api("item_delete", { ids: [id] }); dirty = true; toast(hant("已删除")); layer.close(); } catch (e) { fail(e); } } }, hant("删除")));
   }
   render();
 }
@@ -354,10 +355,10 @@ export async function itemDrawer(id, onChange) {
 // ------------------------------------------------------------------ 添加单词
 function addWordModal(onDone) {
   let lang = "auto", added = 0;
-  const term = h("input", { class: "big-input", placeholder: "输入单词", autofocus: true, autocomplete: "off", spellcheck: "false" });
-  const reading = h("input", { class: "field", placeholder: "音标或假名（可不填）" });
-  const def = h("textarea", { class: "field", rows: 3, placeholder: "释义。词典里有的词会自动填上，可以改。" });
-  const note = h("input", { class: "field", placeholder: "助记（可不填）" });
+  const term = h("input", { class: "big-input", placeholder: hant("输入单词"), autofocus: true, autocomplete: "off", spellcheck: "false" });
+  const reading = h("input", { class: "field", placeholder: hant("音标或假名（可不填）") });
+  const def = h("textarea", { class: "field", rows: 3, placeholder: hant("释义。词典里有的词会自动填上，可以改。") });
+  const note = h("input", { class: "field", placeholder: hant("助记（可不填）") });
   const sugg = h("div", { class: "sugg" });
   const status = h("span", { class: "label grow" });
   let auto = { def: "", reading: "" };
@@ -370,7 +371,7 @@ function addWordModal(onDone) {
       const e = r.entry && r.entry.word.toLowerCase() === t.toLowerCase() ? r.entry : null;
       if (def.value === auto.def) { def.value = auto.def = e?.translation || ""; }
       if (reading.value === auto.reading) { reading.value = auto.reading = e?.phonetic || ""; }
-      status.textContent = r.exists ? "已经在词库里了" : e ? "词典里有这个词" : (r.entry ? `词典里有它的原形 ${r.entry.word}` : "词典里没有，请自己填释义");
+      status.textContent = r.exists ? hant("已经在词库里了") : e ? hant("词典里有这个词") : (r.entry ? hant`词典里有它的原形 ${r.entry.word}` : hant("词典里没有，请自己填释义"));
       fill(sugg, ...r.suggest.filter((s) => s.word.toLowerCase() !== t.toLowerCase()).map((s) => h("button", { class: "chip", text: s.word, onclick: () => { term.value = s.word; lookup(); term.focus(); } })));
     } catch (e) { fail(e); }
   }, 180);
@@ -378,25 +379,25 @@ function addWordModal(onDone) {
   const submit = async () => {
     try {
       const r = await api("add_word", { term: term.value, lang, reading: reading.value, definition: def.value, note: note.value });
-      toast(r.added ? `已添加「${r.term}」` : `「${r.term}」已在词库里，已提到前面优先学`);
+      toast(r.added ? hant`已添加「${r.term}」` : hant`「${r.term}」已在词库里，已提到前面优先学`);
       added++;
       term.value = def.value = reading.value = note.value = ""; auto = { def: "", reading: "" };
       fill(sugg, ); status.textContent = ""; term.focus();
     } catch (e) { fail(e); }
   };
-  const seg = h("div", { class: "seg" }, [["auto", "自动"], ["en", "英语"], ["ja", "日语"]].map(([k, t]) =>
+  const seg = h("div", { class: "seg" }, [["auto", hant("自动")], ["en", hant("英语")], ["ja", hant("日语")]].map(([k, t]) =>
     h("button", { class: k === "auto" ? "on" : "", text: t, onclick: (e) => { lang = k; [...seg.children].forEach((b) => b.classList.toggle("on", b === e.target)); lookup(); } })));
   openLayer("modal", (close) => {
     const form = h("form", { onsubmit: (e) => { e.preventDefault(); submit(); } },
-      h("div", { class: "modal-head" }, h("div", {}, h("span", { class: "label", text: "ADD · 添加单词" }), h("h3", { class: "h2", style: { "margin-top": "10px" }, text: "加一个生词" })),
-        h("button", { class: "icon-btn", type: "button", "aria-label": "关闭", html: icons.close, onclick: close })),
+      h("div", { class: "modal-head" }, h("div", {}, h("span", { class: "label", text: hant("ADD · 添加单词") }), h("h3", { class: "h2", style: { "margin-top": "10px" }, text: hant("加一个生词") })),
+        h("button", { class: "icon-btn", type: "button", "aria-label": hant("关闭"), html: icons.close, onclick: close })),
       h("div", { class: "modal-body" },
         h("div", { class: "form-row" }, term, sugg),
-        h("div", { class: "form-row" }, h("span", { class: "label", text: "语言" }), seg),
-        h("div", { class: "form-row" }, h("span", { class: "label", text: "读音" }), reading),
-        h("div", { class: "form-row" }, h("span", { class: "label", text: "释义" }), def),
-        h("div", { class: "form-row" }, h("span", { class: "label", text: "助记" }), note)),
-      h("div", { class: "modal-foot" }, status, h("button", { class: "btn ghost sm", type: "button", onclick: close }, "完成"), h("button", { class: "btn sm", type: "submit" }, "添加", h("kbd", { text: "ENTER" }))));
+        h("div", { class: "form-row" }, h("span", { class: "label", text: hant("语言") }), seg),
+        h("div", { class: "form-row" }, h("span", { class: "label", text: hant("读音") }), reading),
+        h("div", { class: "form-row" }, h("span", { class: "label", text: hant("释义") }), def),
+        h("div", { class: "form-row" }, h("span", { class: "label", text: hant("助记") }), note)),
+      h("div", { class: "modal-foot" }, status, h("button", { class: "btn ghost sm", type: "button", onclick: close }, hant("完成")), h("button", { class: "btn sm", type: "submit" }, hant("添加"), h("kbd", { text: "ENTER" }))));
     def.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); submit(); } });
     return form;
   }, { onClose: () => added && onDone() });
@@ -408,15 +409,15 @@ function importModal(onDone) {
   const body = h("div", { class: "modal-body" });
   const foot = h("div", { class: "modal-foot" });
   const file = h("input", { type: "file", accept: ".txt,.csv,.tsv,.xlsx", style: { display: "none" } });
-  const name = h("input", { class: "field", placeholder: "给这个词表起个名字" });
+  const name = h("input", { class: "field", placeholder: hant("给这个词表起个名字") });
 
   const read = (f) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1] || ""); r.onerror = rej; r.readAsDataURL(f); });
   async function take(f) {
     if (!f) return;
-    if (f.size > 8e6) return toast("文件太大了（上限 8 MB）");
+    if (f.size > 8e6) return toast(hant("文件太大了（上限 8 MB）"));
     try {
       preview = await api("import_preview", { filename: f.name, data: await read(f) });
-      if (!preview.total) return toast("没有在文件里找到单词");
+      if (!preview.total) return toast(hant("没有在文件里找到单词"));
       name.value = f.name.replace(/\.[^.]+$/, "");
       step2();
     } catch (e) { fail(e); }
@@ -425,47 +426,47 @@ function importModal(onDone) {
 
   function step1() {
     const drop = h("div", { class: "drop", tabindex: 0, onclick: () => file.click(), onkeydown: (e) => e.key === "Enter" && file.click() },
-      h("span", { html: icons.upload }), h("b", { text: app.info.android ? "点击选择文件" : "点击选择文件，或把文件拖到这里" }), h("span", { class: "small mute", text: "支持 .txt  .csv  .tsv  .xlsx" }));
+      h("span", { html: icons.upload }), h("b", { text: app.info.android ? hant("点击选择文件") : hant("点击选择文件，或把文件拖到这里") }), h("span", { class: "small mute", text: hant("支持 .txt  .csv  .tsv  .xlsx") }));
     drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("over"); });
     drop.addEventListener("dragleave", () => drop.classList.remove("over"));
     drop.addEventListener("drop", (e) => { e.preventDefault(); drop.classList.remove("over"); take(e.dataTransfer.files[0]); });
     fill(body, drop, file,
-      h("p", { class: "small mute", style: { "margin-top": "16px" }, html: "每行一个单词就可以，释义会从内置词典自动补上。<br>也可以写成“单词 + 释义”两列（用制表符、逗号或两个以上空格隔开），带表头的表格会自动识别列。" }));
+      h("p", { class: "small mute", style: { "margin-top": "16px" }, html: hant("每行一个单词就可以，释义会从内置词典自动补上。<br>也可以写成“单词 + 释义”两列（用制表符、逗号或两个以上空格隔开），带表头的表格会自动识别列。") }));
     fill(foot, );
   }
 
   function step2() {
     const usable = () => preview.rows.filter((r) => r.ok || withMissing);  // 已在词库的词也算：会归到这个词表并提前学
     const btn = h("button", { class: "btn sm" });
-    const refresh = () => { const n = usable().length; btn.textContent = `导入 ${n} 个词`; btn.disabled = !n; };
+    const refresh = () => { const n = usable().length; btn.textContent = hant`导入 ${n} 个词`; btn.disabled = !n; };
     const sum = (n, t) => h("span", {}, h("b", { class: "num", text: n }), t);
-    const chk = h("button", { class: "toggle", role: "switch", "aria-checked": "false", "aria-label": "也导入缺释义的词",
+    const chk = h("button", { class: "toggle", role: "switch", "aria-checked": "false", "aria-label": hant("也导入缺释义的词"),
       onclick: () => { withMissing = !withMissing; chk.setAttribute("aria-checked", withMissing); refresh(); } });
     fill(body, 
-      h("div", { class: "sumline small mute" }, sum(preview.total, "个词"), sum(preview.found, "个有释义"), sum(preview.missing, "个缺释义"), sum(preview.existing, "个已在词库")),
+      h("div", { class: "sumline small mute" }, sum(preview.total, hant("个词")), sum(preview.found, hant("个有释义")), sum(preview.missing, hant("个缺释义")), sum(preview.existing, hant("个已在词库"))),
       h("div", { class: "pv scroll" }, preview.rows.slice(0, 300).map((r) => h("div", { class: "pv-row" },
         h("b", { lang: r.lang, text: r.term }), h("span", { text: r.definition || r.dict || "—" }),
-        h("span", { class: "tag" + (r.exists ? " dup" : r.ok ? "" : " miss"), text: r.exists ? "已在词库" : r.ok ? (r.definition ? "自带释义" : "词典") : "缺释义" }))),
-        preview.total > 300 ? h("div", { class: "pv-row" }, h("span", { class: "mute", text: `…还有 ${preview.total - 300} 个` })) : null),
+        h("span", { class: "tag" + (r.exists ? " dup" : r.ok ? "" : " miss"), text: r.exists ? hant("已在词库") : r.ok ? (r.definition ? hant("自带释义") : hant("词典")) : hant("缺释义") }))),
+        preview.total > 300 ? h("div", { class: "pv-row" }, h("span", { class: "mute", text: hant`…还有 ${preview.total - 300} 个` })) : null),
       preview.missing ? h("div", { class: "set-row", style: { padding: "6px 0 14px", border: 0 } },
-        h("div", { class: "txt" }, h("b", { text: "也导入缺释义的词" }), h("span", { text: "导入后可以在词库里给它们补上释义。" })), chk) : null,
-      h("div", { class: "form-row" }, h("span", { class: "label", text: "词表名称" }), name));
+        h("div", { class: "txt" }, h("b", { text: hant("也导入缺释义的词") }), h("span", { text: hant("导入后可以在词库里给它们补上释义。") })), chk) : null,
+      h("div", { class: "form-row" }, h("span", { class: "label", text: hant("词表名称") }), name));
     btn.onclick = async () => {
       btn.disabled = true;
       try {
         const r = await api("import_commit", { name: name.value, rows: usable() });
         imported = true;
-        toast(`「${r.name}」：新增 ${r.added} 个词${r.existed ? `，另有 ${r.existed} 个原来就在词库` : ""}，都会优先学`);
+        toast(hant`「${r.name}」：新增 ${r.added} 个词${r.existed ? hant`，另有 ${r.existed} 个原来就在词库` : ""}，都会优先学`);
         layer.close();
       } catch (e) { fail(e); btn.disabled = false; }
     };
-    fill(foot, h("button", { class: "link grow", type: "button", text: "换一个文件", onclick: step1 }), btn);
+    fill(foot, h("button", { class: "link grow", type: "button", text: hant("换一个文件"), onclick: step1 }), btn);
     refresh();
   }
 
   const layer = openLayer("modal", (close) => [
-    h("div", { class: "modal-head" }, h("div", {}, h("span", { class: "label", text: "IMPORT · 导入词表" }), h("h3", { class: "h2", style: { "margin-top": "10px" }, text: "导入自己的词表" })),
-      h("button", { class: "icon-btn", "aria-label": "关闭", html: icons.close, onclick: close })),
+    h("div", { class: "modal-head" }, h("div", {}, h("span", { class: "label", text: hant("IMPORT · 导入词表") }), h("h3", { class: "h2", style: { "margin-top": "10px" }, text: hant("导入自己的词表") })),
+      h("button", { class: "icon-btn", "aria-label": hant("关闭"), html: icons.close, onclick: close })),
     body, foot], { width: "680px", onClose: () => imported && onDone() });
   step1();
 }

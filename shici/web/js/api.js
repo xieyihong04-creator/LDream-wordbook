@@ -1,3 +1,4 @@
+import { hant } from "./i18n.js";
 // 和本机后端通信。口令在启动时由程序放进地址里（#t=...），之后存在 sessionStorage。
 let token = sessionStorage.getItem("shici-token") || "";
 const m = location.hash.match(/^#t=([\w-]+)/);
@@ -13,12 +14,12 @@ export async function api(name, params) {
     headers: { "Content-Type": "application/json", "X-Shici-Token": token },
     body: JSON.stringify(params || {}),
   });
-  const json = await res.json().catch(() => ({ ok: false, error: "连接不上程序后台" }));
+  const json = await res.json().catch(() => ({ ok: false, error: hant("连接不上程序后台") }));
   if (res.status === 401 && !location.pathname.endsWith("/login.html")) {
     location.href = "/login.html";
-    throw new Error("请先登入");
+    throw new Error(hant("请先登入"));
   }
-  if (!json.ok) throw new Error(json.error || "出错了");
+  if (!json.ok) throw new Error(json.error || hant("出错了"));
   return json.data;
 }
 
@@ -109,15 +110,15 @@ export async function speak(text, lang = "en", kind = "word") {
   try {
     const web = webAudioOk && !!(window.AudioContext || window.webkitAudioContext);
     const r = await api("speak", { text, lang, kind, web });
-    const name = (r.missing || lang) === "ja" ? "日语" : "英语";
+    const name = (r.missing || lang) === "ja" ? hant("日语") : hant("英语");
     if (r.missing && r.kind === "sentence") {
       if (!warned["s" + r.missing]) {
         warned["s" + r.missing] = true;
-        document.dispatchEvent(new CustomEvent("shici-toast", { detail: `例句发音要联网取一次（之后会存在本机），现在没取到，系统里也没有${name}语音。联网后再点一次就好。` }));
+        document.dispatchEvent(new CustomEvent("shici-toast", { detail: hant`例句发音要联网取一次（之后会存在本机），现在没取到，系统里也没有${name}语音。联网后再点一次就好。` }));
       }
     } else if (r.missing && !warned[r.missing]) {
       warned[r.missing] = true;
-      document.dispatchEvent(new CustomEvent("shici-toast", { detail: `「${text}」不在内置语音包里，联网也没取到发音，系统里又没有${name}语音，所以读不出来。联网后再试一次就会缓存下来。` }));
+      document.dispatchEvent(new CustomEvent("shici-toast", { detail: hant`「${text}」不在内置语音包里，联网也没取到发音，系统里又没有${name}语音，所以读不出来。联网后再试一次就会缓存下来。` }));
     }
     if (r.handled) { if (r.source === "system") stopVoice(); return false; }
     if (r.audio) {

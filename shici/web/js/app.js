@@ -1,3 +1,4 @@
+import { hant, localizeStatic } from "./i18n.js";
 // 启动、路由、顶部导航。
 import { api, setVoiceRate } from "./api.js";
 import { applyFonts } from "./fonts.js";
@@ -206,12 +207,12 @@ function confirmRender() {
     try { await api("settings_set", { render: "auto", gpu: "auto" }); await api("restart"); } catch (e) { fail(e); }
   };
   openLayer("modal", (close) => [
-    h("div", { class: "modal-head" }, h("div", {}, h("span", { class: "label", text: "DISPLAY · 画面" }),
-      h("h3", { class: "h2", style: { "margin-top": "10px" }, text: "画面设置已更改" }))),
-    h("div", { class: "modal-body" }, h("p", { class: "note" }, "画面显示正常吗？", count, " 秒后没有确认，会自动换回原来的方式并重启。")),
+    h("div", { class: "modal-head" }, h("div", {}, h("span", { class: "label", text: hant("DISPLAY · 画面") }),
+      h("h3", { class: "h2", style: { "margin-top": "10px" }, text: hant("画面设置已更改") }))),
+    h("div", { class: "modal-body" }, h("p", { class: "note" }, hant("画面显示正常吗？"), count, hant(" 秒后没有确认，会自动换回原来的方式并重启。"))),
     h("div", { class: "modal-foot" },
-      h("button", { class: "btn ghost sm", onclick: () => { kept = true; close(); revert(); } }, "换回去"),
-      h("button", { class: "btn sm", autofocus: true, onclick: () => { kept = true; clearInterval(timer); api("render_confirm").catch(() => {}); close(); toast("已保留新的渲染方式"); } }, "正常，保留")),
+      h("button", { class: "btn ghost sm", onclick: () => { kept = true; close(); revert(); } }, hant("换回去")),
+      h("button", { class: "btn sm", autofocus: true, onclick: () => { kept = true; clearInterval(timer); api("render_confirm").catch(() => {}); close(); toast(hant("已保留新的渲染方式")); } }, hant("正常，保留"))),
   ], { width: "460px", onClose: () => { if (!kept) { kept = true; clearInterval(timer); api("render_confirm").catch(() => {}); } } });
   timer = setInterval(() => { left -= 1; count.textContent = String(left); if (left <= 0) revert(); }, 1000);
 }
@@ -251,7 +252,7 @@ async function watchSync() {
         refreshNav();
         if (name !== "review" && Date.now() - syncToasted > 30 * 60 * 1000) {
           syncToasted = Date.now();
-          toast(`已和「${s.merged_from}」同步了学习进度`);
+          toast(hant`已和「${s.merged_from}」同步了学习进度`);
         }
       }
       syncSeen = Math.max(syncSeen, s.merged_at || 0);
@@ -261,6 +262,7 @@ async function watchSync() {
 }
 
 async function boot() {
+  localizeStatic();  // 導航、頁面標題等靜態文字（繁體介面時）
   const now = new Date();
   $("#navDate").textContent = `${now.getFullYear()}.${String(now.getMonth() + 1).padStart(2, "0")}.${String(now.getDate()).padStart(2, "0")} ${["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"][now.getDay()]}`;
   try {
@@ -282,12 +284,12 @@ async function boot() {
     // 界面真正画出来了：告诉桌面程序这次的画面设置没问题（没报告就说明闪退或白屏，下次启动会自动换回）
     requestAnimationFrame(() => requestAnimationFrame(() => api("display_ok", { renderer: gpuRenderer().replace(/^未知$/, "") }).catch(() => {})));
   }
-  if (app.info.display_reverted) toast("上次的画面设置（渲染方式 / 显卡）没能正常打开程序，已自动换回「自动」。", 7000);
+  if (app.info.display_reverted) toast(hant("上次的画面设置（渲染方式 / 显卡）没能正常打开程序，已自动换回「自动」。"), 7000);
   if (app.info.render_trial) confirmRender();
   // 内置的四套字体提前载入。朱橙用衬线体、简约白用无衬线体，不提前载入的话，
   // 每次打开程序后第一次换主题（或第一次遇到日语词）时字体才开始读，文字会先用系统字体画一下再换过来，看起来像闪了一下
   setTimeout(() => {
-    for (const f of ['700 1em "Shici Serif"', '700 1em "Shici Serif JP"', '500 1em "Shici Sans"', '500 1em "Shici Mono"']) document.fonts.load(f, "词あa").catch(() => {});
+    for (const f of ['700 1em "Shici Serif"', '700 1em "Shici Serif JP"', '500 1em "Shici Sans"', '500 1em "Shici Mono"']) document.fonts.load(f, hant("词あa")).catch(() => {});
   }, 1200);
   // 自动检查更新：启动几秒后在后台问一次，有新版本才提示
   if (app.settings?.update_check) setTimeout(() => import("./update.js").then((m) => m.checkUpdate(false)), 4000);

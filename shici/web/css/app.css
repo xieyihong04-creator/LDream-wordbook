@@ -747,3 +747,18 @@ input, textarea, [contenteditable], .keybox, .update-notes, .path,
 [data-palette="vermilion"] .toggle::after { border-radius: 2px; }
 [data-palette="vermilion"] input[type="range"]::-webkit-slider-thumb { border-radius: 3px; }
 [data-palette="vermilion"] .sheet { border-radius: 8px 8px 0 0; }
+
+/* 繁體介面：只補字形，不改簡中用戶看到的字體。放在原有字體後面，缺字時才用到。 */
+@font-face { font-family: "Shici Serif Hant"; src: url("../fonts/serif-hant.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "Shici Serif Hant X"; src: url("../fonts/serif-hant-x.woff2") format("woff2"); font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "Shici Sans Hant"; src: url("../fonts/sans-hant.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
+@font-face { font-family: "Shici Sans Hant X"; src: url("../fonts/sans-hant-x.woff2") format("woff2"); font-weight: 300 800; font-display: swap; }
+html[data-locale="zh-Hant"] {
+  --serif: "Shici Serif", "Shici Serif Hant", "Shici Serif Hant X", "Noto Serif TC", "Songti TC", "Noto Serif CJK TC", serif;
+  --serif-ja: "Shici Serif JP", "Shici Serif", "Shici Serif Hant", "Shici Serif Hant X", "Yu Mincho", "Noto Serif JP", serif;
+  --sans: "Shici Sans", "Inter", "Shici Sans Hant", "Shici Sans Hant X", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
+}
+html[data-locale="zh-Hant"][data-palette="silver"] {
+  --serif: "Shici Sans", "Inter", "Shici Sans Hant", "Shici Sans Hant X", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Noto Sans CJK TC", sans-serif;
+  --serif-ja: "Shici Sans", "Shici Sans Hant", "Shici Sans Hant X", "Hiragino Sans", "Noto Sans JP", sans-serif;
+}

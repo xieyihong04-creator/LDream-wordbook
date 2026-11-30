@@ -1,3 +1,4 @@
+import { hant } from "./i18n.js";
 // 界面小工具：创建元素、图标、提示、浮层、数字滚动等。
 
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -122,13 +123,13 @@ export function openLayer(kind, build, opts = {}) {
   return { close, box };
 }
 // 确认框：返回 Promise<boolean>
-export function ask(title, text, { ok = "确定", danger = false } = {}) {
+export function ask(title, text, { ok = hant("确定"), danger = false } = {}) {
   return new Promise((resolve) => {
     let answer = false;
     openLayer("modal", (close) => [
       h("div", { class: "modal-head" }, h("h3", { class: "h3", style: { "font-size": "22px" }, text: title })),
       h("div", { class: "modal-body" }, h("p", { class: "mute", text })),
-      h("div", { class: "modal-foot" }, h("button", { class: "btn ghost sm", onclick: close }, "取消"),
+      h("div", { class: "modal-foot" }, h("button", { class: "btn ghost sm", onclick: close }, hant("取消")),
         h("button", { class: "btn sm" + (danger ? " danger" : ""), autofocus: true, onclick: () => { answer = true; close(); } }, ok)),
     ], { width: "440px", onClose: () => resolve(answer) });
   });
@@ -196,7 +197,7 @@ export function fitTerms(root = document) { root.querySelectorAll(".term").forEa
 // “vt. 放弃, 抛弃\nn. 放任” → 带词性标签的几行。没有任何词性标签时整块去掉标签列（父元素加 plain 类）。
 export function defLines(definition, max = 6) {
   const lines = (definition || "").split("\n").map((s) => s.trim()).filter(Boolean).slice(0, max);
-  if (!lines.length) return [h("p", { class: "mute", text: "还没有释义，可以在词库里补上。" })];
+  if (!lines.length) return [h("p", { class: "mute", text: hant("还没有释义，可以在词库里补上。") })];
   return lines.map((ln, i) => {
     const m = ln.match(/^((?:[a-z]{1,5}\.)(?:\s*[/&]\s*[a-z]{1,5}\.)*|\[[^\]]{1,6}\])\s*(.+)$/i);
     return h("div", { class: "def rise", style: { "--i": i } }, h("span", { class: "pos", text: m ? m[1].replace(/\s/g, "") : "" }), h("span", { text: m ? m[2] : ln }));
@@ -224,7 +225,7 @@ export function exampleEl(ex, term, lang = "en") {
     p.append(ex.en.slice(last));
   }
   // 例句朗读：点小喇叭读整句（第一次要联网取，之后存在本机）
-  const say = h("button", { class: "ex-say", type: "button", title: "朗读例句", "aria-label": "朗读例句", html: icons.speaker });
+  const say = h("button", { class: "ex-say", type: "button", title: hant("朗读例句"), "aria-label": hant("朗读例句"), html: icons.speaker });
   say.addEventListener("click", async (e) => {
     e.stopPropagation();
     say.classList.add("playing");
@@ -235,7 +236,7 @@ export function exampleEl(ex, term, lang = "en") {
   p.append(" ", say);
   bindPeek(p, ex.en, lang);
   // 机器翻译的译文后面标一个小小的「机翻」
-  const tr = ex.zh ? h("p", { lang: /[\u3040-\u30ff]/.test(ex.zh) ? "ja" : null }, ex.zh, ex.mt ? h("span", { class: "mt-tag", title: "这句译文是机器翻译的，仅供参考", text: "机翻" }) : null) : null;
+  const tr = ex.zh ? h("p", { lang: /[\u3040-\u30ff]/.test(ex.zh) ? "ja" : null }, ex.zh, ex.mt ? h("span", { class: "mt-tag", title: hant("这句译文是机器翻译的，仅供参考"), text: hant("机翻") }) : null) : null;
   return h("div", { class: "ex" }, p, tr);
 }
 
@@ -293,7 +294,7 @@ async function showPeek(p, text, lang, x, y) {
   const { api } = await import("./api.js");
   let r;
   try { r = await api("peek", { lang, text, index: at }); } catch { return; }
-  if (!r.entries.length) { toast("词典里没有找到这个词"); return; }
+  if (!r.entries.length) { toast(hant("词典里没有找到这个词")); return; }
   peekClose?.();
   const { play } = await import("./sfx.js");
   play("tap");  // 开着震动反馈时也会震一下
@@ -309,16 +310,16 @@ async function showPeek(p, text, lang, x, y) {
   let cur = 0;
   const paint = () => {
     const e = r.entries[cur];
-    const say = h("button", { class: "peek-say", type: "button", "aria-label": "发音", html: icons.speaker, onclick: async () => {
+    const say = h("button", { class: "peek-say", type: "button", "aria-label": hant("发音"), html: icons.speaker, onclick: async () => {
       const { speak } = await import("./api.js");
       speak(e.word, lang);
     } });
     const add = h("button", { class: "btn sm" + (e.exists ? " ghost" : ""), type: "button", disabled: e.exists ? "" : null,
-      text: e.exists ? "已在词库" : "加入词库", onclick: async () => {
+      text: e.exists ? hant("已在词库") : hant("加入词库"), onclick: async () => {
         try {
           await api("add_word", { term: e.word, lang });
           e.exists = true; paint();
-          toast(`已把「${e.word}」加入词库`);
+          toast(hant`已把「${e.word}」加入词库`);
           document.dispatchEvent(new CustomEvent("shici-words"));
         } catch (err) { toast(err.message || String(err)); }
       } });
@@ -375,14 +376,14 @@ async function showPeek(p, text, lang, x, y) {
 export function fmtDue(ts, now) {
   if (!ts) return "—";
   const d = (ts - now) / 86400;
-  if (d <= 0) return "到期";
-  if (d < 1) return d * 24 < 1 ? Math.max(1, Math.round(d * 1440)) + " 分钟" : Math.round(d * 24) + " 小时";
-  if (d < 30.5) return Math.round(d) + " 天";
-  if (d < 365) return (d / 30.4).toFixed(1).replace(/\.0$/, "") + " 个月";
-  return (d / 365).toFixed(1).replace(/\.0$/, "") + " 年";
+  if (d <= 0) return hant("到期");
+  if (d < 1) return d * 24 < 1 ? Math.max(1, Math.round(d * 1440)) + hant(" 分钟") : Math.round(d * 24) + hant(" 小时");
+  if (d < 30.5) return Math.round(d) + hant(" 天");
+  if (d < 365) return (d / 30.4).toFixed(1).replace(/\.0$/, "") + hant(" 个月");
+  return (d / 365).toFixed(1).replace(/\.0$/, "") + hant(" 年");
 }
 export const pct = (v, digits = 0) => (v == null ? "—" : (v * 100).toFixed(digits) + "%");
-export const STATUS = { new: "未学", learning: "学习中", young: "复习中", mature: "已掌握", suspended: "已搁置" };
+export const STATUS = { new: hant("未学"), learning: hant("学习中"), young: hant("复习中"), mature: hant("已掌握"), suspended: hant("已搁置") };
 export const debounce = (fn, t = 220) => { let id; return (...a) => { clearTimeout(id); id = setTimeout(() => fn(...a), t); }; };
 
 // 网页现在用的是哪张显卡（从 WebGL 读出来，比如 “NVIDIA GeForce RTX 4060 Ti”）
@@ -394,8 +395,8 @@ export function gpuRenderer() {
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
     const m = r.match(/^ANGLE \((.*)\)$/);            // ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 Ti (0x00002803) Direct3D11 vs_5_0 ps_5_0, D3D11)
     if (m) r = m[1].split(", ").length >= 2 ? m[1].split(", ")[1] : m[1];
-    return r.replace(/\s*\(0x[0-9a-f]+\)/i, "").replace(/\s+(Direct3D\d+|OpenGL).*$/i, "").replace(/\/PCIe.*$/i, "").trim() || "未知";
-  } catch { return "未知"; }
+    return r.replace(/\s*\(0x[0-9a-f]+\)/i, "").replace(/\s+(Direct3D\d+|OpenGL).*$/i, "").replace(/\/PCIe.*$/i, "").trim() || hant("未知");
+  } catch { return hant("未知"); }
 }
 
 
@@ -412,10 +413,10 @@ export function wordExtras(it, compact = false) {
       if (i) parts.push(h("span", { class: "wx-plus", text: "+" }));
       parts.push(h("span", { class: "wx-part k-" + p.k }, h("b", { text: show(p) }), p.m ? h("i", { text: p.m }) : null));
     });
-    rows.push(h("div", { class: "wx-row" }, h("span", { class: "wx-k", text: "词根" }), h("span", { class: "wx-parts" }, parts)));
-    if (r.family?.length) rows.push(h("div", { class: "wx-row fam" }, h("span", { class: "wx-k", text: "同根" }), words(r.family, compact ? 4 : 6)));
+    rows.push(h("div", { class: "wx-row" }, h("span", { class: "wx-k", text: hant("词根") }), h("span", { class: "wx-parts" }, parts)));
+    if (r.family?.length) rows.push(h("div", { class: "wx-row fam" }, h("span", { class: "wx-k", text: hant("同根") }), words(r.family, compact ? 4 : 6)));
   }
-  if (rel?.syn?.length) rows.push(h("div", { class: "wx-row" }, h("span", { class: "wx-k", text: "近义" }), words(rel.syn, compact ? 4 : 6)));
-  if (rel?.ant?.length) rows.push(h("div", { class: "wx-row" }, h("span", { class: "wx-k", text: "反义" }), words(rel.ant, compact ? 3 : 4)));
+  if (rel?.syn?.length) rows.push(h("div", { class: "wx-row" }, h("span", { class: "wx-k", text: hant("近义") }), words(rel.syn, compact ? 4 : 6)));
+  if (rel?.ant?.length) rows.push(h("div", { class: "wx-row" }, h("span", { class: "wx-k", text: hant("反义") }), words(rel.ant, compact ? 3 : 4)));
   return rows.length ? h("div", { class: "wx" + (compact ? " compact" : "") }, rows) : null;
 }
