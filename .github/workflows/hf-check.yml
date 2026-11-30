@@ -17,16 +17,15 @@ jobs:
           from huggingface_hub import HfApi
           api = HfApi(token=os.environ["HF_TOKEN"])
           me = api.whoami()
-          safe = {k: me.get(k) for k in ("name","type","plan","canPay","isPro","emailVerified","periodEnd","billing","orgs") if k in me}
-          print("whoami:", json.dumps(safe, ensure_ascii=False))
-          try:
-              print("model repo:", api.create_repo(repo_id=f'{me["name"]}/wb-write-check', repo_type="model", private=True, exist_ok=True))
-          except Exception as e:
-              print("model repo error:", type(e).__name__, str(e)[:500])
-          try:
-              print("space:", api.create_repo(repo_id=f'{me["name"]}/ldream-wordbook', repo_type="space", space_sdk="docker", private=False, exist_ok=True))
-          except Exception as e:
-              print("space error:", type(e).__name__, str(e)[:800])
+          print("whoami:", json.dumps(me, ensure_ascii=False)[:1500])
+          for name, kwargs in [("ldream-wordbook", dict(repo_type="space", space_sdk="docker")),
+                               ("ldream-probe-gradio", dict(repo_type="space", space_sdk="gradio")),
+                               ("ldream-probe-static", dict(repo_type="space", space_sdk="static"))]:
+              try:
+                  print(name, "->", api.create_repo(repo_id=f'{me["name"]}/{name}', private=False, exist_ok=True, **kwargs))
+              except Exception as e:
+                  body = getattr(getattr(e, "response", None), "text", "")
+                  print(name, "ERROR", type(e).__name__, str(e)[:300], "BODY:", body[:500])
           for s in api.list_spaces(author=me["name"]):
               print("existing space:", s.id)
           PY
