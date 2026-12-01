@@ -313,19 +313,33 @@ class Core:
         return {"new": new, "learning": learning, "review": review, "done": done,
                 "total": new + learning + review, "unseen": unseen}
 
-    def _pick(self, now: float, last: int | None = None) -> tuple[sqlite3.Row, sqlite3.Row | None] | None:
+    def _pick(self, now: float, last: int | None = None, exclude=None,
+              due_only: bool = False) -> tuple[sqlite3.Row, sqlite3.Row | None] | None:
         end = self._day_start(now) + 86400
         counts = self._counts(now)
         join = "FROM cards c JOIN items i ON i.id=c.item_id AND i.suspended=0"
         pair = lambda c: (self.db.execute("SELECT * FROM items WHERE id=?", (c["item_id"],)).fetchone(), c)  # noqa: E731
+        # exclude：客戶端要求跳過的詞（樂觀更新時，伺服器狀態可能還停在評分前）
+        ex = []
+        for x in (exclude if isinstance(exclude, (list, tuple, set)) else ()):
+            try:
+                ex.append(int(x))
+            except (TypeError, ValueError):
+                continue
+            if len(ex) >= 500:
+                break
+        ex = sorted(set(ex))
+        cex = (" AND c.item_id NOT IN (%s)" % ",".join("?" * len(ex))) if ex else ""
+        iex = (" AND i.id NOT IN (%s)" % ",".join("?" * len(ex))) if ex else ""
         # 1. 到时间的学习中卡片
-        c = self.db.execute(f"SELECT c.* {join} WHERE c.state IN (?,?) AND c.due<=? ORDER BY c.due LIMIT 1",
-                            (LEARNING, RELEARNING, now)).fetchone()
+        c = self.db.execute(f"SELECT c.* {join} WHERE c.state IN (?,?) AND c.due<=?{cex} ORDER BY c.due LIMIT 1",
+                            (LEARNING, RELEARNING, now, *ex)).fetchone()
         if c:
             return pair(c)
         # 2. 今天到期的复习
         if counts["review"] > 0:
-            c = self.db.execute(f"SELECT c.* {join} WHERE c.state=? AND c.due<? ORDER BY c.due LIMIT 1", (REVIEW, end)).fetchone()
+            c = self.db.execute(f"SELECT c.* {join} WHERE c.state=? AND c.due<?{cex} ORDER BY c.due LIMIT 1",
+                                (REVIEW, end, *ex)).fetchone()
             if c:
                 return pair(c)
         # 3. 新词
@@ -335,12 +349,16 @@ class Core:
                 self.settings["order"], "CASE WHEN i.prio=0 THEN (CASE WHEN i.seq>0 THEN i.seq ELSE i.id END) ELSE i.rank END")
             it = self.db.execute(
                 "SELECT i.* FROM items i LEFT JOIN cards c ON c.item_id=i.id "
-                f"WHERE c.item_id IS NULL AND i.suspended=0 ORDER BY i.prio, {order}, i.id LIMIT 1").fetchone()
+                f"WHERE c.item_id IS NULL AND i.suspended=0{iex} ORDER BY i.prio, {order}, i.id LIMIT 1",
+                tuple(ex)).fetchone()
             if it:
                 return it, None
-        # 4. 还没到时间的学习中卡片（提前学完，不让人干等）
-        rows = self.db.execute(f"SELECT c.* {join} WHERE c.state IN (?,?) AND c.due<? ORDER BY c.due LIMIT 2",
-                               (LEARNING, RELEARNING, end)).fetchall()
+        # 4. 还没到时间的学习中卡片（提前学完，不让人干等）。
+        #    due_only=True 時不採用：網頁版樂觀更新剛評完分時，這一步會把同一張卡立刻再端出來。
+        if due_only:
+            return None
+        rows = self.db.execute(f"SELECT c.* {join} WHERE c.state IN (?,?) AND c.due<?{cex} ORDER BY c.due LIMIT 2",
+                               (LEARNING, RELEARNING, end, *ex)).fetchall()
         if rows:
             c = rows[1] if len(rows) > 1 and rows[0]["item_id"] == last else rows[0]
             return pair(c)
@@ -348,7 +366,7 @@ class Core:
 
     def api_next(self, p: dict) -> dict:
         now = self.clock()
-        picked = self._pick(now, p.get("last"))
+        picked = self._pick(now, p.get("last"), p.get("exclude"), bool(p.get("due_only")))
         card = self._card_payload(picked[0], picked[1], now) if picked else None
         self._prefetch_examples([card])
         return {"card": card, "counts": self._counts(now), "can_undo": bool(self._undo)}

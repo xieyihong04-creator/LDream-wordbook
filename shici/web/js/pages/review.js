@@ -1,6 +1,7 @@
 import { hant } from "../i18n.js";
 // 复习：看词回忆 → 显示答案 → 忘记 / 模糊 / 认识。也负责拼写模式和自由拼写练习。
 import { api, speak, prefetchSpeech, patchHomeCounts } from "../api.js";
+import { needsBarrier, excludeIds, acceptNext } from "../review-guard.mjs";
 import { h, $, fill, icons, letters, fitTerm, defBlock, exampleEl, wordExtras, toast, fail, ms, EASE, reduced, countUp } from "../ui.js";
 import { app, refreshNav } from "../app.js";
 import * as sfx from "../sfx.js";
@@ -16,8 +17,9 @@ export async function mount(root, query) {
   const mode = ["spell", "practice"].includes(query.mode) ? query.mode : "recall";
   const S = { mode, card: null, counts: null, revealed: false, busy: true, done: false, shownAt: 0, stage: null, spell: null,
               session: { n: 0, right: 0, start: Date.now() }, practice: [], practiceTotal: 0,
-              // 樂觀更新：預取好的下一張、本地評分歷史（撤銷用）、背景送出鏈
-              prefetch: [], history: [], chain: Promise.resolve(), canUndo: false, prefetching: false, pg: 0 };
+              // 樂觀更新：預取好的下一張、本地評分歷史（撤銷用）、背景送出鏈、待送出的評分數
+              prefetch: [], history: [], chain: Promise.resolve(), canUndo: false, prefetching: false, pg: 0,
+              pending: 0, dead: false };
 
   const bar = h("i");
   const nums = { new: h("b", { class: "num", text: "0" }), learning: h("b", { class: "num", text: "0" }), review: h("b", { class: "num", text: "0" }) };
@@ -75,8 +77,17 @@ export async function mount(root, query) {
 
   // ---------------------------------------------------------------- 預取
   // /api/next 只讀，可以先把後面 1~2 張卡抓好（含發音）；評分時直接換上，不用等後端。
-  // next 一次只能排除一個 id，所以沿著挑選順序往下走，跳過剛評分 / 佇列裡已有的詞。
-  const known = (id) => S.card?.id === id || S.prefetch.some((c) => c.id === id) || S.history.some((h) => h.card.id === id);
+  // 樂觀更新期間伺服器可能還沒套用評分，所以帶 exclude 跳過已評詞；due_only 關掉
+  // 「提前端出還沒到點的学习卡」（那正是同一詞立刻重複的來源）。
+  const ctx = (extra = {}) => ({ current: S.card, prefetch: S.prefetch, history: S.history,
+                                 pending: S.pending, ...extra });
+  function nextQuery(last) {
+    const q = { due_only: 1 };
+    if (last) q.last = last;
+    const ex = excludeIds(ctx());
+    if (ex.length) q.exclude = ex;
+    return q;
+  }
   function prefetchAudio(card) {
     if (card?.term) prefetchSpeech(card.term, card.lang, "word").catch(() => {});
   }
@@ -85,18 +96,18 @@ export async function mount(root, query) {
     S.prefetch = [];
   }
   function ensurePrefetch(base) {
-    if (mode === "practice" || S.prefetching) return;
+    if (mode === "practice" || S.prefetching || S.dead) return;
     S.prefetching = true;
     const gen = S.pg;
     (async () => {
       let cursor = S.prefetch.length ? S.prefetch[S.prefetch.length - 1].id : base?.id;
       let tries = 0;
-      while (S.pg === gen && S.prefetch.length < 2 && tries < 5) {
+      while (S.pg === gen && !S.dead && S.prefetch.length < 2 && tries < 5) {
         tries++;
-        const r = await api("next", cursor ? { last: cursor } : {});
-        if (S.pg !== gen || !r.card) break;
+        const r = await api("next", nextQuery(cursor));
+        if (S.pg !== gen || S.dead || !r.card) break;
         cursor = r.card.id;
-        if (known(r.card.id)) continue;
+        if (!acceptNext(r.card, ctx())) continue;  // 狀態落後時可能回到已評詞，跳過
         S.prefetch.push(r.card);
         prefetchAudio(S.prefetch[0]);  // 佇列最前面那張（馬上要顯示的）先取發音
       }
@@ -104,9 +115,30 @@ export async function mount(root, query) {
       .finally(() => { S.prefetching = false; });
   }
 
+  // ---------------------------------------------------------------- 同步中
+  // 沒有預取緩衝、又有評分在飛時，先讓使用者看到「同步中…」，
+  // 等 answer 落地後再問下一張；這樣就不會把評分前的舊狀態當成答案而重複出牌。
+  function showWaiting() {
+    if (S.dead) return;
+    const old = S.stage;
+    if (old) {
+      old.classList.add("out");
+      old.style.pointerEvents = "none";
+      if (reduced()) old.remove();
+      else setTimeout(() => old.remove(), 220);
+    }
+    S.card = null; S.revealed = false; S.spell = null; S.busy = true;
+    const stage = h("div", { class: "rv-stage" },
+      h("div", { class: "rv-main" },
+        h("div", { class: "spell" }, h("p", { class: "prompt rise", text: hant("同步中…") }))));
+    host.append(stage);
+    S.stage = stage;
+  }
+
   // ---------------------------------------------------------------- 出牌
   // 舊卡淡出不再擋住新卡：新卡立刻接上，舊卡在背景淡掉，點擊到下一張的時間幾乎為零
-  async function show(card, back = false) {
+  async function show(card, back = false, soon = null) {
+    if (S.dead) return;
     const old = S.stage;
     if (old) {
       old.classList.add("out");
@@ -115,7 +147,7 @@ export async function mount(root, query) {
       else setTimeout(() => old.remove(), 220);
     }
     S.card = card; S.revealed = false; S.spell = null;
-    if (!card) return showDone();
+    if (!card) return showDone(soon);
     const useSpell = mode !== "recall" && !card.is_new;
     const stage = useSpell ? buildSpell(card) : buildRecall(card);
     if (back) stage.classList.add("in-back");
@@ -241,36 +273,57 @@ export async function mount(root, query) {
       return;
     }
 
-    // 下一張優先用手上預取好的卡，立刻換上；沒有預取才臨時向後端要
+    // 下一張優先用手上預取好的卡，立刻換上
     let next = S.prefetch.shift() || null;
     if (S.prefetch[0]) prefetchAudio(S.prefetch[0]);
-    if (!next) {
-      try {
-        const r2 = await api("next", { last: card.id });
-        S.counts = r2.counts; S.canUndo = r2.can_undo;
-        next = r2.card;
-      } catch (e) {
-        fail(e);
-        S.session.n--;
-        if (r > 1) S.session.right--;
-        S.stage?.querySelector(".picked")?.classList.remove("picked");
-        S.busy = false;
-        return;
-      }
-    }
+    if (next) next = acceptNext(next, ctx({ current: card }));
     S.history.push({ card, r });
     if (S.history.length > 50) S.history.shift();
     updateTop();
+
+    // 評分按順序在背景送出；pending 讓後面的 next 知道伺服器狀態可能還落後
+    const answer = sendAnswer(card, r, elapsed, kind);
+
+    if (!next && needsBarrier(S.prefetch, S.pending)) {
+      // 沒有預取緩衝：先等評分落地再問下一張，避免伺服器還把剛評的詞當成到期而立刻重複
+      showWaiting();
+      const out = await answer;
+      if (S.dead) return;
+      if (!out?.ok) return;  // 背景送出失敗時 rollback 已把該詞放回畫面
+      try {
+        const r2 = await api("next", nextQuery(card.id));
+        if (S.dead) return;
+        S.counts = r2.counts; S.canUndo = r2.can_undo;
+        next = acceptNext(r2.card, ctx({ current: card }));
+      } catch (e) {
+        // 評分已經存下了，只是拿不到下一張；不要退回該詞讓人重複評分
+        fail(e);
+        show(null);
+        return;
+      }
+    }
+
+    if (!next) {
+      if (!S.done) await show(null, false, { interval: card.intervals?.[String(r)] });
+      return;
+    }
     await show(next);
     ensurePrefetch(next);
+  }
 
-    // 評分在背景按順序送出：使用者已經看到下一張，不等後端。失敗才退回該詞
-    S.chain = S.chain.then(async () => {
+  // 背景送出單筆評分；回傳的 promise 讓「沒有預取緩衝」的路徑可以等它落地
+  function sendAnswer(card, r, elapsed, kind) {
+    S.pending++;
+    const p = S.chain.then(async () => {
       const res = await api("answer", { id: card.id, rating: r, elapsed_ms: elapsed, mode: kind });
       S.counts = res.counts; S.canUndo = res.can_undo;
       patchHomeCounts(res.counts);
       updateTop();
-    }).catch((e) => rollback(card, r, e));
+      return { ok: true, res };
+    }).catch((e) => { rollback(card, r, e); return { ok: false, error: e }; })
+      .finally(() => { S.pending = Math.max(0, S.pending - 1); });
+    S.chain = p;
+    return p;
   }
 
   // 背景送出失敗：把該詞放回畫面並提示，讓使用者重新評分
@@ -365,7 +418,14 @@ export async function mount(root, query) {
   const enter = () => { const sp = S.spell; if (!sp) return; if (!sp.checked) check(); else if (sp.wrong) rate(1); };
 
   // ---------------------------------------------------------------- 结束
-  function showDone() {
+  function soonText(soon) {
+    // 剛評完最後一個到期詞、下一個學習步驟在 1 分鐘後：告訴使用者，不要立刻重複出牌
+    return /^1\s*分/.test(String(soon?.interval || ""))
+      ? hant("这个词会在 1 分钟后自动再出现。")
+      : hant("这个词会在稍后自动再出现。");
+  }
+
+  function showDone(soon = null) {
     S.done = true; S.busy = false; S.spell = null;
     const n = S.session.n, mins = Math.max(1, Math.round((Date.now() - S.session.start) / 60000));
     const br = () => h("br");
@@ -386,6 +446,8 @@ export async function mount(root, query) {
       h("span", { class: "label rise", html: hant("<b>01</b> / DONE<span class=\"sep\">·</span>完成") }),
       h("h1", { class: "display rise", style: { "--i": 1 } }, title),
       h("p", { class: "home-sub rise", style: { "--i": 2 }, text: sub }),
+      soon?.interval && /分|小时|小時/.test(String(soon.interval))
+        ? h("p", { class: "home-sub", text: soonText(soon) }) : null,
       n ? h("div", { class: "done-stats rise", style: { "--i": 3 } }, stat(hant("本次"), n, hant(" 次")), stat(hant("用时"), mins, hant(" 分")), stat(hant("记住"), Math.round((S.session.right / n) * 100), "%")) : h("div", { class: "done-gap", style: { height: "36px" } })),
       h("div", { class: "home-cta rise", style: { "--i": 4 } },
         h("a", { class: "btn", href: "#/home" }, hant("回到今日"), h("span", { class: "arr", text: "→" })),
@@ -438,4 +500,5 @@ export async function mount(root, query) {
       ensurePrefetch(r.card);  // 先把後面兩張卡（和發音）準備好
     }
   } catch (e) { fail(e); }
+  return () => { S.dead = true; };  // 離開頁面後，背景 answer / 預取回來不要再往畫面塞卡片
 }
