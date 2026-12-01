@@ -410,6 +410,7 @@ export async function mount(root, query) {
   app.keyHandler = (e, typing) => {
     const k = e.key.toLowerCase();
     if (k === "escape") { location.hash = "#/home"; return true; }
+    if (k === "z" && !typing && !S.spell) { undo(); return true; }  // 背完後也可以撤回最後一張
     if (S.done) { if (k === "enter" && !typing) { location.hash = "#/home"; return true; } return false; }
     if (S.spell) {
       if (k === "enter") { enter(); return true; }
@@ -417,7 +418,6 @@ export async function mount(root, query) {
       return false;
     }
     if (typing) { if (k === "enter" && !e.shiftKey) { e.target.blur(); return true; } return false; }
-    if (k === "z") { undo(); return true; }
     if (e.ctrlKey || e.metaKey || e.altKey) return false;
     if (k === "r") { speakCard(); return true; }
     if (k === "t" && S.revealed) { S.stage?.querySelector(".ex-say")?.click(); return true; }  // 读第一条例句
