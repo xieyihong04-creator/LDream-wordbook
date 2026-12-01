@@ -225,3 +225,45 @@ wb-test-core
 1. 前端＋後端：`git revert 233e890 b5af532` → push → CI 通過後自動重新部署。
 2. 快取都在記憶體，重啟即清空；ETag/304 只影響傳輸，不改檔名或資料。
 3. 字體 URL 的 `?v=20261201` 可保留；還原 CSS 時 preload 也會一起移除。
+
+---
+
+# 回歸修復：樂觀更新造成「同詞連續重複」（2026-12-01）
+
+## 狀態：已上線
+- commit `2fe2dd0`（主體 `5beb669`）；CI **83 passed + 1 skipped**。
+- Render 兩個 commit 都已 live；臨時驗證帳號 `perf1_33625`、`perf7_33625` 保留（未刪任何庫）。
+
+## 根因
+1. `_pick` 只有第 4 步（提前端出未到點的學習卡）使用 `last`；第 1–3 步完全不排除剛評分的詞。
+2. `rate()` 沒有預取時立刻 `next({last})`，此時 answer 還沒落地，伺服器仍把該詞當成到期。
+3. 重新進入複習時的 `next()` 沒有 `due_only`，第 4 步會把 1/10 分鐘後的學習卡提前端出 → 重進就循環。
+
+## 修法
+- 後端 `api_next` 新增**可選** `exclude=[ids]`（套用到 1–4 步）與 `due_only`（跳過第 4 步）；
+  不帶這兩個參數時行為與舊版完全相同，舊客戶端不受影響。
+- 前端新增 `js/review-guard.mjs`（純函式，可用 node 測）：
+  - `excludeIds`：畫面與佇列中的詞一定排除；只有評分還在飛（pending>0）時才排除整輪已評詞，
+    避免把「1 分鐘後合法重現」也壓掉。
+  - `needsBarrier`：沒有預取緩衝且有評分在飛 → 顯示「同步中…」，等 answer 落地再取下一張。
+  - `acceptNext`：剛評分的、已在佇列的、狀態落後重複的，一律不顯示。
+- 預取、fallback、首次進入複習都帶 `due_only` + `exclude`。
+- 最後一個到期詞排到 1 分鐘後：DONE 顯示「这个词会在 1 分钟后自动再出现。」
+- 評分已成功但拿不到下一張時顯示完成態，不退回該詞讓人重複評分。
+
+## 驗收（實測）
+| 場景 | 結果 |
+|---|---|
+| 臨時 1 詞帳號 `perf1_33625` | 按 1 → DONE「这个词会在 1 分钟后自动再出现。」；回今日再進複習（1 分鐘內）**沒有卡片** |
+| 臨時 7 詞帳號 `perf7_33625` | 快速評分 **alpha → bravo → charlie**，三詞互不重複；新詞 7→4、學習中 0→3 |
+| `demo_alice_2026` | answer+undo 後 counts／states／streak／retention／locale **逐項相同** |
+| undo | 評分 delta→echo 後按 z，回到 delta 並顯示「已撤销上一个」 |
+| 常態換卡 | 有預取緩衝時仍即時換卡；緩衝用完才顯示「同步中…」等 answer |
+
+## 測試
+- `tests/test_round.py`：1 詞不重複、7 詞一輪各一次、學習步驟到點重現、舊客戶端兼容。
+- `tests/js/review_guard.test.mjs`（node --test，內含 1.5 秒延遲模擬）：1 詞、7 詞、合法重現。
+- `tests/test_review_guard.py`：CI 內用 node 跑上述測試（環境沒有 node 時 skip）。
+
+## 回滾
+`git revert 2fe2dd0 5beb669` → push → CI 通過後自動重新部署。後端新參數是選項，回滾前端即可恢復舊行為。

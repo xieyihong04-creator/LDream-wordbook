@@ -11,7 +11,7 @@
 | 上游 | https://github.com/QZLDream/LDream-wordbook （僅 fork，未 push 上游） |
 | 資料庫 | Turso，每用戶一個 SQLite 資料庫（遠端），本機僅為快照 |
 | 月費 | **$0**；全程未綁信用卡、未升級付費方案 |
-| 部署方式 | push → GitHub Actions pytest（79 tests：78 passed + 1 skipped）→ 觸發 Render 部署 |
+| 部署方式 | push → GitHub Actions pytest（84 tests：83 passed + 1 skipped）→ 觸發 Render 部署 |
 
 > 原定 Hugging Face Spaces 已不可行：2026-11-30 實測其建立 Docker Space 的 API 回傳
 > `HTTP 402 {"error":"Static Spaces are free... Docker Spaces on free cpu-basic requires a PRO subscription"}`。
@@ -252,3 +252,31 @@
 ### 回滾
 1. `git revert 233e890 b5af532` → push → CI 通過後自動重新部署。
 2. 所有新快取都在記憶體，重啟即清空；ETag/304 只影響傳輸，不改資料。
+
+---
+
+## 13. 回歸修復：樂觀更新的「同詞連續重複」（2026-12-01，commit `2fe2dd0`）
+
+### 根因
+- `_pick` 的第 1–3 步不排除剛評分的詞，只有第 4 步（提前端出學習卡）看 `last`。
+- 沒有預取緩衝時，客戶端在 answer 落地前就問 `next`，伺服器狀態還停在評分前。
+- 重新進入複習時沒有 `due_only`，第 4 步會把 1/10 分鐘後的學習卡提前端出。
+
+### 修法
+- `api_next` 新增可選 `exclude=[ids]` 與 `due_only`；不帶參數時與舊版完全一致。
+- 新增 `js/review-guard.mjs`：`excludeIds`／`needsBarrier`／`acceptNext`。
+- 沒緩衝時先顯示「同步中…」，等 answer 落地再取下一張；有緩衝仍即時換卡。
+- 最後一個到期詞排到 1 分鐘後時，DONE 顯示「这个词会在 1 分钟后自动再出现。」。
+- 首次進入複習也帶 `due_only`，避免離開再回來看到同一張未到點的學習卡。
+
+### 驗收
+| 場景 | 結果 |
+|---|---|
+| 1 詞臨時帳號 | 評 1 → DONE＋1 分鐘提示；1 分鐘內再進複習無卡片 |
+| 7 詞臨時帳號 | alpha → bravo → charlie，無立即重複 |
+| demo_alice | answer+undo 後 counts/states/locale 不變 |
+| undo | 評分後按 z 正常回到上一張 |
+| CI | 83 passed + 1 skipped（含 4 個 Python 回合測試＋1 個 node 包裝） |
+
+### 回滾
+`git revert 2fe2dd0 5beb669` → push → CI 通過後自動重新部署。
