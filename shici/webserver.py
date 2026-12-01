@@ -5,6 +5,8 @@
 """
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 import logging
 import mimetypes
@@ -33,6 +35,11 @@ MAX_BODY = 16 * 1024 * 1024
 FONT_BODY = 80 * 1024 * 1024
 MAX_FONTS = 10
 MAX_USER_BYTES = 300 * 1024 * 1024
+HOME_TTL = 3.0
+# 這些 API 只讀（不改學習進度），不必讓首頁快取失效
+READ_APIS = {"home", "next", "practice", "bootstrap", "books", "items", "item_ids", "item",
+             "lookup", "peek", "stats", "fonts", "speak", "update_check", "sync_status"}
+TEXT_SUFFIX = {".js", ".mjs", ".css", ".html", ".svg", ".json", ".txt", ".map"}
 
 
 class CorePool:
@@ -101,6 +108,12 @@ class WebServer:
         self.cookie_secure = cookie_secure
         self._reg: dict[str, list[float]] = {}
         self._reg_lock = threading.Lock()
+        # 靜態檔案快取：第一次讀檔後常駐記憶體（含 ETag 與 gzip），重啟或檔案改動才重讀
+        self._static: dict[str, dict] = {}
+        self._static_lock = threading.Lock()
+        # 首頁快取：同一個用戶 3 秒內重複進首頁（導航列 + 頁面本身）只查一次
+        self._home_cache: dict[str, tuple[float, dict]] = {}
+        self._home_lock = threading.Lock()
         outer = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -124,6 +137,17 @@ class WebServer:
                     self.end_headers()
                     if self.command != "HEAD":
                         self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+
+            def _not_modified(self, etag: str, cache: str):
+                # 304 不帶 body；瀏覽器沿用本機快取，重載時不用重新下載 JS/CSS
+                try:
+                    self.send_response(304)
+                    self.send_header("ETag", etag)
+                    self.send_header("Cache-Control", cache)
+                    self.send_header("Vary", "Accept-Encoding")
+                    self.end_headers()
                 except (BrokenPipeError, ConnectionResetError):
                     pass
 
@@ -251,13 +275,26 @@ class WebServer:
                     lang = "zh-Hant" if loc == HANT else "zh-CN"
                     html = target.read_text(encoding="utf-8").replace(
                         '<html lang="zh-CN"', f'<html lang="{lang}" data-locale="{loc}"', 1)
+                    if target.name == "index.html" and loc == HANT:
+                        # 繁體介面才預載繁中無襯線字體，簡中用戶不付這筆流量
+                        preload = ('<link rel="preload" href="fonts/sans-hant.woff2?v=20261201" as="font" '
+                                   'type="font/woff2" crossorigin>\n')
+                        html = html.replace('<link rel="stylesheet" href="css/app.css">',
+                                            preload + '<link rel="stylesheet" href="css/app.css">', 1)
                     return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", "no-store",
                                       self._security_headers("text/html"))
-                ctype = MIME.get(target.suffix.lower()) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-                if ctype.startswith("text/") or ctype == "application/json":
-                    ctype += "; charset=utf-8"
-                cache = "max-age=31536000" if target.suffix == ".woff2" else "no-store"
-                self._send(200, target.read_bytes(), ctype, cache, self._security_headers(ctype))
+                ent = outer._asset(rel, target)
+                inm = (self.headers.get("If-None-Match") or "").strip()
+                if inm and inm == ent["etag"]:
+                    return self._not_modified(ent["etag"], ent["cache"])
+                extra = dict(self._security_headers(ent["ctype"]))
+                extra["ETag"] = ent["etag"]
+                extra["Vary"] = "Accept-Encoding"
+                body = ent["data"]
+                if ent["gz"] and "gzip" in (self.headers.get("Accept-Encoding") or "").lower():
+                    body = ent["gz"]
+                    extra["Content-Encoding"] = "gzip"
+                self._send(200, body, ent["ctype"], ent["cache"], extra)
 
             # ---------------------------------------------------- POST
             def do_POST(self):
@@ -330,6 +367,12 @@ class WebServer:
                     alt = to_hans(str(p["q"]))
                     if alt != p["q"]:
                         p["q_alt"] = alt
+                if name == "home":
+                    cached = outer._home_cached(user["id"])
+                    if cached is not None:
+                        return self._json(200, {"ok": True, "data": cached})
+                elif name not in READ_APIS:
+                    outer._home_invalidate(user["id"])
                 core = outer.pool.get(user)
                 try:
                     outer._check_quota(core, name)
@@ -344,6 +387,8 @@ class WebServer:
                         data["username"] = user["username"]
                         if is_hant(loc):
                             data["app"] = to_hant(str(data.get("app") or ""))
+                    if name == "home":
+                        outer._home_store(user["id"], data)
                 except ApiError as e:
                     return self._json(200, {"ok": False, "error": str(e)})
                 except RemoteError:
@@ -357,6 +402,65 @@ class WebServer:
         self.httpd = ThreadingHTTPServer(("0.0.0.0", port), Handler)
         self.httpd.daemon_threads = True
         self.port = self.httpd.server_address[1]
+
+    # ------------------------------------------------------------ 靜態快取
+    @staticmethod
+    def _cache_for(suffix: str) -> str:
+        if suffix == ".woff2":
+            # 字體檔名帶版本號（app.css 裡的 ?v=），可以永久快取
+            return "public, max-age=31536000, immutable"
+        if suffix in (".js", ".mjs", ".css"):
+            # 沒有內容雜湊的檔名：交給 ETag 協商，命中時只回 304，不會重下載
+            return "public, max-age=0, must-revalidate"
+        if suffix in (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".ico"):
+            return "public, max-age=86400"
+        return "no-store"
+
+    def _asset(self, rel: str, target: Path) -> dict:
+        """讀取（並快取）一個靜態檔：原始位元組、gzip、ETag、內容類型、快取策略。"""
+        st = target.stat()
+        stamp = (st.st_mtime_ns, st.st_size)
+        with self._static_lock:
+            ent = self._static.get(rel)
+            if ent and ent["stamp"] == stamp:
+                return ent
+        data = target.read_bytes()
+        suffix = target.suffix.lower()
+        ctype = MIME.get(suffix) or mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        if ctype.startswith("text/") or ctype == "application/json":
+            ctype += "; charset=utf-8"
+        ent = {
+            "stamp": stamp,
+            "data": data,
+            "gz": gzip.compress(data, 6) if suffix in TEXT_SUFFIX and len(data) > 1024 else None,
+            "etag": '"%s"' % hashlib.sha1(data).hexdigest()[:16],
+            "ctype": ctype,
+            "cache": self._cache_for(suffix),
+        }
+        with self._static_lock:
+            self._static[rel] = ent
+            # 只留最近的幾百個檔案，避免內存無限增長（字體也就幾 MB）
+            if len(self._static) > 600:
+                self._static.pop(next(iter(self._static)))
+        return ent
+
+    # ------------------------------------------------------------ 首頁快取
+    def _home_cached(self, uid: str) -> dict | None:
+        with self._home_lock:
+            hit = self._home_cache.get(uid)
+            if hit and time.time() - hit[0] < HOME_TTL:
+                return hit[1]
+        return None
+
+    def _home_store(self, uid: str, data: dict) -> None:
+        with self._home_lock:
+            self._home_cache[uid] = (time.time(), data)
+            if len(self._home_cache) > 256:
+                self._home_cache.pop(next(iter(self._home_cache)))
+
+    def _home_invalidate(self, uid: str) -> None:
+        with self._home_lock:
+            self._home_cache.pop(uid, None)
 
     # ------------------------------------------------------------ 配額
     @staticmethod

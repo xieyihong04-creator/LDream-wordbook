@@ -1,12 +1,36 @@
 import { hant } from "../i18n.js";
 // 今日：今天要背多少、连续天数、遗忘曲线示意。
-import { api } from "../api.js";
+import { fetchHome, homeCached } from "../api.js";
 import { h, countUp, pct } from "../ui.js";
 import { app, refreshNav } from "../app.js";
 import { memoryIllustration } from "../charts.js";
 
 export async function mount(root) {
-  const d = await api("home");
+  const cached = homeCached();
+  let d = cached;
+  if (cached) draw(root, cached);
+  app.keyHandler = (e, typing) => {
+    if (typing || !d) return false;
+    if ((e.key === "Enter" || e.key === " ") && d.counts.total > 0) { location.hash = "#/review"; return true; }
+    return false;
+  };
+  try {
+    const fresh = await fetchHome();
+    if (!cached || homeChanged(cached, fresh)) draw(root, fresh);
+    d = fresh;
+  } catch (e) {
+    if (!d) throw e;  // 有快取就先讓使用者看到內容，網路錯誤下次再更新
+  }
+}
+
+// 只比對會影響畫面的欄位；完全一樣就不要重畫（避免首頁內容閃一下）
+function homeChanged(a, b) {
+  const pick = (x) => JSON.stringify([x.counts, x.streak, x.today, x.states, x.retention, x.has_items]);
+  return pick(a) !== pick(b);
+}
+
+function draw(root, d) {
+  root.replaceChildren();
   const c = d.counts, st = d.states;
   refreshNav(c);
   const learned = st.learning + st.young + st.mature;
@@ -75,9 +99,4 @@ export async function mount(root) {
   }
   countUp(numEl, c.total);
   countUp(streakEl, d.streak, { fmt: (v) => String(Math.round(v)).padStart(2, "0") });
-  app.keyHandler = (e, typing) => {
-    if (typing) return false;
-    if ((e.key === "Enter" || e.key === " ") && c.total > 0) { location.hash = "#/review"; return true; }
-    return false;
-  };
 }

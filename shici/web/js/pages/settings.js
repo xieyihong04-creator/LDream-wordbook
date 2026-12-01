@@ -1,6 +1,6 @@
 import { hant } from "../i18n.js";
 // 设置：学习量、发音、外观、音效、数据（含进度密钥）。
-import { api, speak } from "../api.js";
+import { api, speak, clearHomeCache } from "../api.js";
 import { h, fill, icons, toast, fail, ask, openLayer, gpuRenderer } from "../ui.js";
 import { app, applySettings, refreshNav, isDarkMode } from "../app.js";
 import * as sfx from "../sfx.js";
@@ -261,6 +261,7 @@ export async function mount(root) {
     app.webUser ? group(5.8, hant("ACCOUNT · 帳號"),
       row(hant("目前登入"), app.webUser, act(hant("登出"), async () => {
         try { await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch { /* 忽略 */ }
+        clearHomeCache();  // 下一個帳號不要看到上一個人的首頁數字
         location.href = "/login.html";
       }))) : null,
     group(6, hant("ABOUT · 关于"),

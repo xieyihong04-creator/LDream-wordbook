@@ -8,6 +8,7 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections import OrderedDict
 from pathlib import Path
 
 from argon2 import PasswordHasher
@@ -66,6 +67,8 @@ class AccountStore:
         self.lock = threading.RLock()
         self.hasher = PasswordHasher()
         self._fails: dict[str, list[float]] = {}
+        # 會話快取：每次 API 都查一次本地 SQLite 不划算，熱會話留在記憶體（上限 512，淘汰最舊）
+        self._tok_cache: OrderedDict[str, tuple[dict, int]] = OrderedDict()
         global _DUMMY_HASH
         if _DUMMY_HASH is None:
             _DUMMY_HASH = self.hasher.hash("not-a-real-password")
@@ -131,23 +134,36 @@ class AccountStore:
         if not token:
             return None
         h = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        now = int(time.time())
         with self.lock:
+            hit = self._tok_cache.get(h)
+            if hit:
+                user, expires = hit
+                if expires >= now:
+                    self._tok_cache.move_to_end(h)
+                    return user
+                self._tok_cache.pop(h, None)
             row = self.db.execute(
                 "SELECT u.*, s.expires FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=?",
                 (h,)).fetchone()
             if not row:
                 return None
-            if int(row["expires"]) < int(time.time()):
+            if int(row["expires"]) < now:
                 self.db.execute("DELETE FROM sessions WHERE token_hash=?", (h,))
                 self.db.commit()
                 return None
-        return _public(row)
+            user = _public(row)
+            self._tok_cache[h] = (user, int(row["expires"]))
+            if len(self._tok_cache) > 512:
+                self._tok_cache.popitem(last=False)
+            return user
 
     def logout(self, token: str | None) -> None:
         if not token:
             return
         h = hashlib.sha256(token.encode("utf-8")).hexdigest()
         with self.lock:
+            self._tok_cache.pop(h, None)
             self.db.execute("DELETE FROM sessions WHERE token_hash=?", (h,))
             self.db.commit()
 
@@ -158,9 +174,14 @@ class AccountStore:
 
     def set_locale(self, uid: str, value: str) -> None:
         """儲存介面語言：'' 跟隨瀏覽器 / zh-Hans / zh-Hant。"""
+        value = value or ""
         with self.lock:
-            self.db.execute("UPDATE users SET locale=? WHERE id=?", (value or "", uid))
+            self.db.execute("UPDATE users SET locale=? WHERE id=?", (value, uid))
             self.db.commit()
+            # 會話快取裡的使用者也要同步，否則切換語言後下一個請求還是舊語言
+            for h, (user, expires) in list(self._tok_cache.items()):
+                if user["id"] == uid:
+                    self._tok_cache[h] = (dict(user, locale=value), expires)
 
     # ------------------------------------------------------------ 內部
     def _new_session(self, user, ip: str) -> str:

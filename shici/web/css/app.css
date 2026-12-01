@@ -263,7 +263,7 @@ textarea.field { resize: vertical; min-height: 76px; line-height: 1.6; }
 .rv-main { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 0 var(--pad) 170px;
   transition: opacity .26s var(--ease), transform .26s var(--ease); }
 .rv-stage.revealed .rv-main { align-items: flex-start; justify-content: flex-start; padding: clamp(20px, 6vh, 64px) calc(44% + 24px) 170px var(--pad); }
-.rv-stage.out .rv-main { opacity: 0; transform: translate3d(-28px, 0, 0); }
+.rv-stage.out .rv-main { opacity: 0; transform: translate3d(-28px, 0, 0); transition-duration: .14s; }
 .rv-word { display: flex; flex-direction: column; align-items: center; text-align: center; transform-origin: left top; will-change: transform; max-width: 100%; }
 .rv-stage.revealed .rv-word { align-items: flex-start; text-align: left; }
 .rv-tag { height: 14px; }
@@ -509,10 +509,10 @@ textarea.field { resize: vertical; min-height: 76px; line-height: 1.6; }
 @media (max-height: 700px) { .rv-meta { display: none; } .home-queue { margin: 18px 0; } }
 
 /* 复习卡片退场 */
-.rv-stage.out .rv-side .slab { clip-path: polygon(100% 0, 100% 0, 100% 100%, 100% 100%); transition-duration: .32s; }
-.rv-stage.out .rv-side .inner { opacity: 0; transition: opacity .15s; }
-.rv-stage.out .rv-side .slash { clip-path: polygon(100% 0, calc(100% + 3px) 0, calc(100% + 3px) 100%, 100% 100%); transition-duration: .32s; }
-.rv-stage.out .rv-actions, .rv-stage.out .rv-easy { opacity: 0; transform: translate3d(0, 10px, 0); transition: opacity .22s var(--ease), transform .22s var(--ease); }
+.rv-stage.out .rv-side .slab { clip-path: polygon(100% 0, 100% 0, 100% 100%, 100% 100%); transition-duration: .18s; }
+.rv-stage.out .rv-side .inner { opacity: 0; transition: opacity .1s; }
+.rv-stage.out .rv-side .slash { clip-path: polygon(100% 0, calc(100% + 3px) 0, calc(100% + 3px) 100%, 100% 100%); transition-duration: .18s; }
+.rv-stage.out .rv-actions, .rv-stage.out .rv-easy { opacity: 0; transform: translate3d(0, 10px, 0); transition: opacity .12s var(--ease), transform .12s var(--ease); }
 .rv-stage.in-back .rv-main { animation: rise .5s var(--ease) both; }
 @keyframes bar-up { from { transform: scaleY(0); } to { transform: scaleY(1); } }
 .heat-key { width: 11px; height: 11px; border-radius: 2px; background: var(--line); }
@@ -750,10 +750,10 @@ input, textarea, [contenteditable], .keybox, .update-notes, .path,
 
 /* 繁體介面：只補字形，不改簡中用戶看到的字體。放在原有字體後面，缺字時才用到。
    為了體積，TC 字型固定為單一字重（襯線 600 / 無襯線 400），粗體由瀏覽器合成。 */
-@font-face { font-family: "Shici Serif Hant"; src: url("../fonts/serif-hant.woff2") format("woff2"); font-weight: 600; font-display: swap; }
-@font-face { font-family: "Shici Serif Hant X"; src: url("../fonts/serif-hant-x.woff2") format("woff2"); font-weight: 600; font-display: swap; }
-@font-face { font-family: "Shici Sans Hant"; src: url("../fonts/sans-hant.woff2") format("woff2"); font-weight: 400; font-display: swap; }
-@font-face { font-family: "Shici Sans Hant X"; src: url("../fonts/sans-hant-x.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Shici Serif Hant"; src: url("../fonts/serif-hant.woff2?v=20261201") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Shici Serif Hant X"; src: url("../fonts/serif-hant-x.woff2?v=20261201") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Shici Sans Hant"; src: url("../fonts/sans-hant.woff2?v=20261201") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Shici Sans Hant X"; src: url("../fonts/sans-hant-x.woff2?v=20261201") format("woff2"); font-weight: 400; font-display: swap; }
 html[data-locale="zh-Hant"] {
   --serif: "Shici Serif", "Shici Serif Hant", "Shici Serif Hant X", "Noto Serif TC", "Songti TC", "Noto Serif CJK TC", serif;
   --serif-ja: "Shici Serif JP", "Shici Serif", "Shici Serif Hant", "Shici Serif Hant X", "Yu Mincho", "Noto Serif JP", serif;

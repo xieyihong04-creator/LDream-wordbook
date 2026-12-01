@@ -1,6 +1,6 @@
 import { hant, localizeStatic } from "./i18n.js";
 // 启动、路由、顶部导航。
-import { api, setVoiceRate } from "./api.js";
+import { api, setVoiceRate, homeCached } from "./api.js";
 import { applyFonts } from "./fonts.js";
 import { $, $$, h, fail, ms, layerOpen, toast, icons, openLayer, gpuRenderer, closeTopLayer, fitTerms } from "./ui.js";
 import * as sfx from "./sfx.js";
@@ -129,7 +129,8 @@ async function toggleTheme() {
 
 export async function refreshNav(counts) {
   try {
-    const c = counts || (await api("home")).counts;
+    // 導航列優先用手機記住的上一份首頁資料，避免每次載入都再打一次 home
+    const c = counts || homeCached()?.counts || (await api("home")).counts;
     const all = c.done + c.total;
     $("#navProgText").textContent = `${c.done} / ${all}`;
     $("#navProgBar").style.transform = `scaleX(${all ? c.done / all : 0})`;

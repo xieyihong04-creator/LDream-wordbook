@@ -1,5 +1,37 @@
 import { hant } from "./i18n.js";
 // 和本机后端通信。口令在启动时由程序放进地址里（#t=...），之后存在 sessionStorage。
+// 首頁資料（今日數量、連續天數）先用手機記住的上一份畫出來，再背景更新：
+// 點開網站時不用等 API 回來才看到內容（stale-while-revalidate）。
+const HOME_KEY = "wb-home-v1";
+let homeMemo = null, homeFlight = null;
+export function homeCached() {
+  if (homeMemo) return homeMemo;
+  try {
+    const raw = localStorage.getItem(HOME_KEY);
+    if (raw) homeMemo = JSON.parse(raw);
+  } catch { /* 隱私模式或空間不足：只用記憶體 */ }
+  return homeMemo;
+}
+export function homeStore(d) {
+  homeMemo = d;
+  try { localStorage.setItem(HOME_KEY, JSON.stringify(d)); } catch { /* 忽略 */ }
+}
+export function patchHomeCounts(counts) {
+  // 評分後把伺服器回傳的最新數量同步進首頁快取，回到首頁時不會先顯示舊進度
+  if (!counts) return;
+  const d = homeCached();
+  if (d) homeStore({ ...d, counts });
+}
+export function clearHomeCache() {
+  homeMemo = null;
+  homeFlight = null;
+  try { localStorage.removeItem(HOME_KEY); } catch { /* 忽略 */ }
+}
+export function fetchHome() {
+  if (homeFlight) return homeFlight;
+  homeFlight = api("home").then((d) => { homeStore(d); return d; }).finally(() => { homeFlight = null; });
+  return homeFlight;
+}
 let token = sessionStorage.getItem("shici-token") || "";
 const m = location.hash.match(/^#t=([\w-]+)/);
 if (m) {
@@ -104,12 +136,28 @@ async function playClip(key, b64) {
   await new Promise((res) => { src.onended = () => { if (playing === me) playing = null; res(); }; });
 }
 
+// 下一張卡的發音先取好：把 /api/speak 的回應暫存在記憶體，真正播放時直接用，不再等網路
+const prefetched = new Map();
+const speechKey = (text, lang, kind) => `${kind}|${lang}|${text}`;
+export async function prefetchSpeech(text, lang = "en", kind = "word") {
+  if (!text) return;
+  const key = speechKey(text, lang, kind);
+  if (prefetched.has(key)) return;
+  try {
+    const r = await api("speak", { text, lang, kind, web: true });
+    prefetched.set(key, r);
+    if (prefetched.size > 24) prefetched.delete(prefetched.keys().next().value);
+  } catch { /* 預取失敗不影響正常朗讀 */ }
+}
+
 // 返回 true 表示等到了播放结束；false 表示交给了系统朗读等，不知道什么时候读完
 export async function speak(text, lang = "en", kind = "word") {
   if (!text) return false;
   try {
     const web = webAudioOk && !!(window.AudioContext || window.webkitAudioContext);
-    const r = await api("speak", { text, lang, kind, web });
+    const cached = web ? prefetched.get(speechKey(text, lang, kind)) : undefined;
+    if (cached) prefetched.delete(speechKey(text, lang, kind));
+    const r = cached || await api("speak", { text, lang, kind, web });
     const name = (r.missing || lang) === "ja" ? hant("日语") : hant("英语");
     if (r.missing && r.kind === "sentence") {
       if (!warned["s" + r.missing]) {

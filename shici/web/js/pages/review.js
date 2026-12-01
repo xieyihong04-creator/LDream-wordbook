@@ -1,7 +1,7 @@
 import { hant } from "../i18n.js";
 // 复习：看词回忆 → 显示答案 → 忘记 / 模糊 / 认识。也负责拼写模式和自由拼写练习。
-import { api, speak } from "../api.js";
-import { h, $, fill, icons, letters, fitTerm, defBlock, exampleEl, wordExtras, toast, fail, ms, wait, EASE, reduced, countUp } from "../ui.js";
+import { api, speak, prefetchSpeech, patchHomeCounts } from "../api.js";
+import { h, $, fill, icons, letters, fitTerm, defBlock, exampleEl, wordExtras, toast, fail, ms, EASE, reduced, countUp } from "../ui.js";
 import { app, refreshNav } from "../app.js";
 import * as sfx from "../sfx.js";
 
@@ -15,7 +15,9 @@ const norm = (s) => (s || "").trim().toLowerCase().replace(/\s+/g, " ");
 export async function mount(root, query) {
   const mode = ["spell", "practice"].includes(query.mode) ? query.mode : "recall";
   const S = { mode, card: null, counts: null, revealed: false, busy: true, done: false, shownAt: 0, stage: null, spell: null,
-              session: { n: 0, right: 0, start: Date.now() }, practice: [], practiceTotal: 0 };
+              session: { n: 0, right: 0, start: Date.now() }, practice: [], practiceTotal: 0,
+              // 樂觀更新：預取好的下一張、本地評分歷史（撤銷用）、背景送出鏈
+              prefetch: [], history: [], chain: Promise.resolve(), canUndo: false, prefetching: false, pg: 0 };
 
   const bar = h("i");
   const nums = { new: h("b", { class: "num", text: "0" }), learning: h("b", { class: "num", text: "0" }), review: h("b", { class: "num", text: "0" }) };
@@ -55,7 +57,7 @@ export async function mount(root, query) {
     }
     const all = c.done + c.total;
     setBar(all ? c.done / all : 0);
-    undoBtn.style.visibility = S.canUndo ? "visible" : "hidden";
+    undoBtn.style.visibility = S.canUndo || S.history.length ? "visible" : "hidden";
     refreshNav(c);
   }
 
@@ -71,13 +73,46 @@ export async function mount(root, query) {
     if (S.stage === stage && S.revealed) btn.click();
   }
 
+  // ---------------------------------------------------------------- 預取
+  // /api/next 只讀，可以先把後面 1~2 張卡抓好（含發音）；評分時直接換上，不用等後端。
+  // next 一次只能排除一個 id，所以沿著挑選順序往下走，跳過剛評分 / 佇列裡已有的詞。
+  const known = (id) => S.card?.id === id || S.prefetch.some((c) => c.id === id) || S.history.some((h) => h.card.id === id);
+  function prefetchAudio(card) {
+    if (card?.term) prefetchSpeech(card.term, card.lang, "word").catch(() => {});
+  }
+  function resetPrefetch() {
+    S.pg++;
+    S.prefetch = [];
+  }
+  function ensurePrefetch(base) {
+    if (mode === "practice" || S.prefetching) return;
+    S.prefetching = true;
+    const gen = S.pg;
+    (async () => {
+      let cursor = S.prefetch.length ? S.prefetch[S.prefetch.length - 1].id : base?.id;
+      let tries = 0;
+      while (S.pg === gen && S.prefetch.length < 2 && tries < 5) {
+        tries++;
+        const r = await api("next", cursor ? { last: cursor } : {});
+        if (S.pg !== gen || !r.card) break;
+        cursor = r.card.id;
+        if (known(r.card.id)) continue;
+        S.prefetch.push(r.card);
+        prefetchAudio(S.prefetch[0]);  // 佇列最前面那張（馬上要顯示的）先取發音
+      }
+    })().catch(() => { /* 預取失敗就等真正需要時再取 */ })
+      .finally(() => { S.prefetching = false; });
+  }
+
   // ---------------------------------------------------------------- 出牌
+  // 舊卡淡出不再擋住新卡：新卡立刻接上，舊卡在背景淡掉，點擊到下一張的時間幾乎為零
   async function show(card, back = false) {
     const old = S.stage;
     if (old) {
       old.classList.add("out");
-      setTimeout(() => old.remove(), ms(300));
-      await wait(210);
+      old.style.pointerEvents = "none";
+      if (reduced()) old.remove();
+      else setTimeout(() => old.remove(), 220);
     }
     S.card = card; S.revealed = false; S.spell = null;
     if (!card) return showDone();
@@ -193,44 +228,87 @@ export async function mount(root, query) {
 
   async function rate(r) {
     if (S.busy || !S.card || (!S.revealed && !S.spell)) return;
+    const card = S.card, elapsed = Math.round(performance.now() - S.shownAt), kind = S.spell ? "spell" : "recall";
     S.busy = true;
-    const card = S.card;
     S.stage.querySelector(`.rate[data-r="${r}"]`)?.classList.add("picked");
+    if (!S.spell) sfx.play(["again", "hard", "good", "easy"][r - 1]);
     S.session.n++;
     if (r > 1) S.session.right++;
-    if (!S.spell) sfx.play(["again", "hard", "good", "easy"][r - 1]);
-    try {
-      if (mode === "practice") {
-        await wait(140);
-        updateTop();
-        return show(S.practice.shift() || null);
-      }
-      const [res] = await Promise.all([
-        api("answer", { id: card.id, rating: r, elapsed_ms: Math.round(performance.now() - S.shownAt), mode: S.spell ? "spell" : "recall" }),
-        wait(140)]);
-      S.counts = res.counts; S.canUndo = res.can_undo;
+
+    if (mode === "practice") {
       updateTop();
-      await show(res.card);
-    } catch (e) {
-      fail(e);
-      S.session.n--;
-      S.stage?.querySelector(".picked")?.classList.remove("picked");
-      S.busy = false;
+      await show(S.practice.shift() || null);
+      return;
     }
+
+    // 下一張優先用手上預取好的卡，立刻換上；沒有預取才臨時向後端要
+    let next = S.prefetch.shift() || null;
+    if (S.prefetch[0]) prefetchAudio(S.prefetch[0]);
+    if (!next) {
+      try {
+        const r2 = await api("next", { last: card.id });
+        S.counts = r2.counts; S.canUndo = r2.can_undo;
+        next = r2.card;
+      } catch (e) {
+        fail(e);
+        S.session.n--;
+        if (r > 1) S.session.right--;
+        S.stage?.querySelector(".picked")?.classList.remove("picked");
+        S.busy = false;
+        return;
+      }
+    }
+    S.history.push({ card, r });
+    if (S.history.length > 50) S.history.shift();
+    updateTop();
+    await show(next);
+    ensurePrefetch(next);
+
+    // 評分在背景按順序送出：使用者已經看到下一張，不等後端。失敗才退回該詞
+    S.chain = S.chain.then(async () => {
+      const res = await api("answer", { id: card.id, rating: r, elapsed_ms: elapsed, mode: kind });
+      S.counts = res.counts; S.canUndo = res.can_undo;
+      patchHomeCounts(res.counts);
+      updateTop();
+    }).catch((e) => rollback(card, r, e));
   }
 
-  async function undo() {
+  // 背景送出失敗：把該詞放回畫面並提示，讓使用者重新評分
+  function rollback(card, r, err) {
+    console.error(err);
+    const i = S.history.findIndex((x) => x.card === card);
+    if (i < 0) return;  // 已經被撤銷或已處理
+    S.history.splice(i, 1);
+    S.session.n = Math.max(0, S.session.n - 1);
+    if (r > 1) S.session.right = Math.max(0, S.session.right - 1);
+    toast(hant("这个评分没保存上，已退回该词"));
+    if (S.done || mode === "practice") return;
+    S.done = false;
+    resetPrefetch();
+    show(card, true);
+    ensurePrefetch(card);
+  }
+
+  function undo() {
     if (S.busy || mode === "practice") return;
-    S.busy = true;
-    try {
+    const last = S.history.pop();
+    if (!last) return toast(hant("没有可以撤销的"));
+    S.session.n = Math.max(0, S.session.n - 1);
+    if (last.r > 1) S.session.right = Math.max(0, S.session.right - 1);
+    S.done = false;
+    resetPrefetch();
+    updateTop();
+    show(last.card, true);
+    ensurePrefetch(last.card);
+    // undo 與評分排在同一條送出鏈：先送完前面的評分，伺服器才知道要撤銷哪一筆
+    S.chain = S.chain.then(async () => {
       const r = await api("undo");
-      if (!r.undone) { S.busy = false; return toast(hant("没有可以撤销的")); }
-      S.session.n = Math.max(0, S.session.n - 1);
-      S.counts = r.counts; S.canUndo = r.can_undo; S.done = false;
+      if (!r.undone) return;
+      S.counts = r.counts; S.canUndo = r.can_undo;
+      patchHomeCounts(r.counts);
       updateTop();
-      await show(r.card, true);
-      toast(hant("已撤销上一个"));
-    } catch (e) { fail(e); S.busy = false; }
+    }).catch(fail);
+    toast(hant("已撤销上一个"));
   }
 
   // ---------------------------------------------------------------- 拼写
@@ -357,6 +435,7 @@ export async function mount(root, query) {
       S.counts = r.counts; S.canUndo = r.can_undo;
       updateTop();
       await show(r.card);
+      ensurePrefetch(r.card);  // 先把後面兩張卡（和發音）準備好
     }
   } catch (e) { fail(e); }
 }
