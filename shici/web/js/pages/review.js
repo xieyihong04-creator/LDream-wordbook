@@ -493,7 +493,8 @@ export async function mount(root, query) {
   try {
     if (mode === "practice") await restartPractice();
     else {
-      const r = await api("next");
+      // 重新進入複習也不提前端出「還沒到點」的學習卡；到點後 due_only 會照常出牌
+      const r = await api("next", nextQuery(null));
       S.counts = r.counts; S.canUndo = r.can_undo;
       updateTop();
       await show(r.card);

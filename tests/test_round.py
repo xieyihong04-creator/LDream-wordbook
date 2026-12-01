@@ -56,6 +56,8 @@ def test_one_word_library_after_answer_waits_for_learning_step(core):
     # answer 的回應仍可能提前端出同一張（舊行為）；新客戶端改用 due_only 自己問
     r = core.call("next", {"exclude": [wid], "due_only": True})
     assert r["card"] is None
+    # 重新進入複習（不帶 exclude）也不能把還沒到點的卡提前端出
+    assert core.call("next", {"due_only": True})["card"] is None
     core.clock_obj.add(seconds=61)
     r = core.call("next", {"due_only": True})
     assert r["card"]["id"] == wid
