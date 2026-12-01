@@ -59,6 +59,9 @@ def test_static_js_etag_and_304(tmp_path):
         assert code2 == 304
         assert body2 == b""
         assert head2.get("ETag") == etag
+        # 反向代理（Cloudflare）可能把 ETag 改寫成 W/"..."：弱驗證器也要能命中 304
+        code3, body3, _ = _get(url, {"If-None-Match": "W/" + etag})
+        assert code3 == 304 and body3 == b""
     finally:
         srv.stop()
         s.close()

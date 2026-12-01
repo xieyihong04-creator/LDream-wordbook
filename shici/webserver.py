@@ -285,6 +285,8 @@ class WebServer:
                                       self._security_headers("text/html"))
                 ent = outer._asset(rel, target)
                 inm = (self.headers.get("If-None-Match") or "").strip()
+                if inm.startswith("W/"):
+                    inm = inm[2:].strip()  # Cloudflare 會把 ETag 改寫成弱驗證器，數值仍是我們算的雜湊
                 if inm and inm == ent["etag"]:
                     return self._not_modified(ent["etag"], ent["cache"])
                 extra = dict(self._security_headers(ent["ctype"]))
