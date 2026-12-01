@@ -11,7 +11,7 @@
 | 上游 | https://github.com/QZLDream/LDream-wordbook （僅 fork，未 push 上游） |
 | 資料庫 | Turso，每用戶一個 SQLite 資料庫（遠端），本機僅為快照 |
 | 月費 | **$0**；全程未綁信用卡、未升級付費方案 |
-| 部署方式 | push → GitHub Actions pytest（73 tests）→ 觸發 Render 部署 |
+| 部署方式 | push → GitHub Actions pytest（79 tests：78 passed + 1 skipped）→ 觸發 Render 部署 |
 
 > 原定 Hugging Face Spaces 已不可行：2026-11-30 實測其建立 Docker Space 的 API 回傳
 > `HTTP 402 {"error":"Static Spaces are free... Docker Spaces on free cpu-basic requires a PRO subscription"}`。
@@ -214,3 +214,41 @@
 1. 使用者層級：設定 → 界面語言 → 簡體中文（立即恢復，不需要部署）。
 2. 功能層級：`git revert <繁中 commit>` → push → CI 通過後自動重新部署。`users.locale` 欄位保留但不再使用，不影響任何資料。
 
+
+---
+
+## 12. 網頁效能衝刺（2026-12-01，commit `233e890`）
+
+### 改動摘要
+- **評分即換卡**：`1`–`4` 在同一個鍵盤／點擊事件內把下一張卡放進畫面，`/api/answer` 在背景依序送出；
+  失敗才回滾該詞並提示。`Z` 立即還原上一張，撤銷請求排在送出鏈尾端。
+- **預取**：`/api/next` 只讀，預取佇列 2 張並預取下一詞發音；佇列空時才退回即時請求。
+- **首頁 SWR**：`localStorage` 上一份資料先渲染，背景 revalidate；導航列共用同一份快取；登出清除。
+- **後端**：會話記憶體 LRU、`home` 3 秒快取（寫入即失效）、靜態檔記憶體快取＋ETag/304＋gzip。
+- **靜態快取**：JS/CSS `public, max-age=0, must-revalidate`＋ETag；字體 `immutable`＋`?v=20261201`；
+  HTML 維持 `no-store`；只有 `zh-Hant` 才 preload `sans-hant.woff2`。
+
+### 量測（sandbox 外部、同一腳本）
+
+| 端點 | 之前 p50 | 之後 p50 |
+|---|---|---|
+| `/healthz` | 2050 ms | 1188 ms |
+| `/api/home` | 1871 ms | 1072 ms |
+| `/js/app.js`（完整） | 1601 ms | 1141 ms |
+| 評分 → 下一張（感知） | 等 answer（約 1–3s） | 同一事件內換卡 |
+
+- sandbox 出口經洛杉磯（`cf-ray ...-LAX`），跨太平洋／代理底噪約 0.8–1.2 秒，`/healthz` 絕對值不可能 <300ms。
+  伺服器端本機實測：`/healthz` p50 0.73ms、`/js/app.js` 0.86ms、304 0.85ms。
+- 304 已通過 Cloudflare 實測（`HTTP/2 304`，ETag 被改寫為 `W/"..."` 也能命中）。
+- 瀏覽器實測：登入 → 複習 → Space 翻答案 → 按 `3` 立即出現下一張 → `Z` 立即回到上一張；
+  demo 三個帳號的 counts／states／locale／ui_locale 測試前後 **逐項相同**。
+
+### 區域與遷移
+- Render API 實查服務已在 **Singapore**（不需搬、750h/月不變）。
+- Turso group 在東京；新加坡 location 可用，但換 group 需重建 12 個庫、改每個用戶 `db_url`、
+  輪替 token 與 env，舊 group 還要保留 7 天，收益僅約 50–100ms 且已被樂觀更新掩蓋 → **未執行**。
+- libsql 嵌入式副本不採用：現行讀取已是本地 SQLite，副本不會更快，還要新增原生依賴。
+
+### 回滾
+1. `git revert 233e890 b5af532` → push → CI 通過後自動重新部署。
+2. 所有新快取都在記憶體，重啟即清空；ETag/304 只影響傳輸，不改資料。

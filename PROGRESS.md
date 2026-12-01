@@ -171,3 +171,57 @@ wb-test-core
   瀏覽器實測繁中主介面字體鏈正常、無缺字方塊、Console 無錯誤。
 - 取捨：繁體粗體由瀏覽器合成（只影響 zh-Hant），換取首次載入少約 1.7MB。
 
+
+---
+
+# 網頁效能衝刺（2026-12-01）
+
+## 狀態：完成並上線
+- commit `233e890`（主體 `b5af532`）；CI 79：78 passed + 1 skipped。
+- Render 服務 `dep-dc7c1oh19sls73dli4sg` live；`/healthz` 200。
+
+## 做了什麼
+
+| 優先 | 內容 |
+|---|---|
+| P0 | `review.js`：評分 1–4 在同一個事件內立即換卡（不等網路），`/api/answer` 背景依序送出；失敗回滾該詞＋toast；`Z` 立即還原上一張，undo 排在送出鏈尾端；預取 `next` 佇列 2 張（沿挑選順序跳過已評分詞）＋預取下一詞發音；換卡淡出 260→140ms，reduced-motion 直接切換 |
+| P0 | `home.js`：localStorage 快取先渲染、背景 revalidate；`api.js` 共用 `fetchHome` 去重；導航列優先用快取；評分後 `patchHomeCounts` 同步計數；登出清快取 |
+| P1 | 會話記憶體 LRU（512，切換語言同步更新）；靜態檔記憶體快取＋ETag/304＋gzip；`home` 每用戶 3 秒快取、任何寫入 API 立即失效；`/healthz` 與靜態不碰 Turso；OpenCC 已有 16k LRU |
+| P2 | 驗證後跳過遷移（見下） |
+| P3 | JS/CSS `public, max-age=0, must-revalidate`＋ETag；字體 `immutable`＋`?v=20261201`（preload 與 CSS URL 一致）；HTML 維持 `no-store`；只有 zh-Hant 才 preload `sans-hant.woff2` |
+
+## 量測（同一個 sandbox 腳本、同一條代理路徑）
+
+| 端點 | 改造前 p50 | 改造後 p50 | 變化 |
+|---|---|---|---|
+| `/healthz` | 2050 ms | 1188 ms | −42% |
+| `/auth/login` | 3067 ms | 3840 ms | 網路波動；登入本身是 argon2＋Turso 寫入，未改 |
+| `/api/home` | 1871 ms | 1072 ms | −43% |
+| `/js/app.js`（完整） | 1601 ms | 1141 ms | −29%；條件請求可 304 |
+| 評分 → 下一張（感知） | 等 answer 回來（約 1–3s） | 同一事件內換卡 | 瀏覽器實測「按 3 立即出現下一張」 |
+
+- 本 sandbox 出口經洛杉磯（`cf-ray ...-LAX`）再回到 Render Singapore，所有外部請求都有約 0.8–1.2 秒的
+  跨太平洋／代理底噪，因此 `/healthz` 的絕對值不可能 <300ms；這不是伺服器運算。
+- 伺服器端處理時間以本機實測：`/healthz` p50 **0.73ms**、`/js/app.js` p50 **0.86ms**、304 p50 **0.85ms**。
+  台灣用戶走 Cloudflare 亞洲節點＋Render Singapore，RTT 預期為 40–60ms 量級。
+- `/api/home` p50 1072ms 仍高於 800ms 目標，原因同上（網路底噪約 1 秒）；伺服器端是本地 SQLite＋3 秒快取。
+- `Z` 撤銷的卡片還原也是同一個事件內完成；進度數字等 undo 回應回來才校正（實測最終回到原值）。
+
+## P2 同區遷移：驗證後跳過
+- Render API 實查：`serviceDetails.region = "singapore"`，服務**已經在新加坡**，不需搬、不需新建服務，750h/月不變。
+- Turso API 實查：group `wordbook` primary 為 `aws-ap-northeast-1`（東京）；Turso 免費層可選 `aws-ap-southeast-1`（新加坡）。
+- 跳過理由：每個用戶庫的 `db_url` 存在 auth 庫，換 group 需以新名稱重建全部 12 個庫、逐庫 dump/restore、
+  更新每個用戶的 `db_url`、輪替 `TURSO_DB_TOKEN` 並改 Render env；舊 group 還需保留 7 天後經用戶同意才可刪。
+  相對於樂觀更新已掩蓋的寫入延遲（每次 commit 約省 50–100ms）與首次 Core pull（約省 50ms），
+  資料一致性與營運風險不成比例。**未刪任何庫、未改任何 env、未改 URL。**
+- 回滾：N/A（沒有執行遷移）。
+
+## P1 嵌入式副本：評估後跳過
+- `turso.py` 現行已是「本機 SQLite 讀取、commit 時同步 Turso」，讀取本來就無網路往返；
+  libsql 嵌入式副本只替換同步層，不會讓讀取更快，且新增原生依賴與磁碟快取生命週期。
+  512MB／0.1CPU 免費層上風險大於收益，維持 Hrana v2 HTTP。
+
+## 回滾
+1. 前端＋後端：`git revert 233e890 b5af532` → push → CI 通過後自動重新部署。
+2. 快取都在記憶體，重啟即清空；ETag/304 只影響傳輸，不改檔名或資料。
+3. 字體 URL 的 `?v=20261201` 可保留；還原 CSS 時 preload 也會一起移除。
